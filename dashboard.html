@@ -206,6 +206,11 @@
   tr.hl-loss > td, tr.hl-loss:hover > td { background: var(--loss-bg); }
   tfoot td { font-weight: 600; background: var(--surface-2); border-bottom: 0; font-variant-numeric: tabular-nums; }
   td .sym { font-weight: 650; }
+  .acct-name { font-size: 14px; }   /* account names: 2px larger than the old 12px */
+  /* Same ticker in several accounts: rows sit together, joined by a bar on the left. */
+  tr.grp > td:first-child { box-shadow: inset 3px 0 0 color-mix(in srgb, var(--accent) 55%, transparent); }
+  tr.grp:not(.grp-last) > td { border-bottom-color: color-mix(in srgb, var(--border) 40%, transparent); }
+  tr.grp-last > td { border-bottom: 2px solid var(--border-strong); }   /* divider after each ticker group */
   td .sub { font-size: 12px; color: var(--muted); max-width: 240px; overflow: hidden; text-overflow: ellipsis; }
   td .two { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.25; }
   td .two .sub { max-width: none; }
@@ -336,6 +341,11 @@
     table.rt tr.hl-loss { background: var(--loss-bg); }
     table.rt tr > td, table.rt tr:hover > td, table.rt tr.hl-gain > td, table.rt tr.hl-loss > td { background: transparent; }
     table.rt tr.lots-row { display: block; padding: 0; background: var(--surface-2); }
+    table.rt tr.grp { box-shadow: inset 3px 0 0 color-mix(in srgb, var(--accent) 55%, transparent); }
+    table.rt tr.grp > td:first-child { box-shadow: none; }
+    table.rt tr.grp:not(.grp-last) { border-bottom-color: color-mix(in srgb, var(--border) 40%, transparent); }
+    table.rt tr.grp-last { border-bottom: 2px solid var(--border-strong); }
+    table.rt tr.grp-last > td { border-bottom: 0; }
     table.rt tr.lots-row > td { display: block; text-align: left; }
     .lots-panel { padding: 10px; }
     .lots-panel table.rt { border-radius: var(--radius-sm); }
@@ -1394,13 +1404,47 @@ function buildRows() {
     const t = num(db.targets[r.symbol]);
     r.targetValue = (t !== null && r.qty !== null) ? r.qty * t * multiplier(r) : null;
   }
+  return sortRowsGrouped(rows);
+}
+
+/** Amounts that add up across accounts. A ticker group is ranked by its total of these. */
+const ADDITIVE_KEYS = new Set(['qty', 'mktVal', 'dayChg', 'costBasis', 'gain', 'targetValue']);
+
+/** Compare two values for the current sort direction. Empty values go last. */
+function compareValues(x, y, dir) {
+  if (typeof x === 'number' || typeof y === 'number') {
+    if (!ok(x) && !ok(y)) return 0;
+    if (!ok(x)) return 1;
+    if (!ok(y)) return -1;
+    return (x - y) * dir;
+  }
+  return String(x || '').localeCompare(String(y || '')) * dir;
+}
+
+/**
+ * Sort rows, keeping the same ticker together. When several accounts hold a
+ * ticker, its rows sit one after another. Groups are ordered by the sort
+ * column (the ticker's total for amounts like market value, otherwise its
+ * first row); rows inside a group follow the same column.
+ */
+function sortRowsGrouped(rows) {
   const k = db.ui.sortKey, dir = db.ui.sortDir;
-  rows.sort((a, b) => {
-    const x = a[k], y = b[k];
-    if (typeof x === 'number' || typeof y === 'number') return ((ok(x) ? x : -Infinity) - (ok(y) ? y : -Infinity)) * dir;
-    return String(x || '').localeCompare(String(y || '')) * dir;
+  const groups = {};
+  for (const r of rows) (groups[r.symbol] = groups[r.symbol] || []).push(r);
+  const list = Object.values(groups).map(members => {
+    members.sort((a, b) => compareValues(a[k], b[k], dir) || a.account.localeCompare(b.account));
+    let key;
+    if (ADDITIVE_KEYS.has(k)) key = members.some(m => ok(m[k])) ? members.reduce((t, m) => t + (ok(m[k]) ? m[k] : 0), 0) : null;
+    else key = members[0][k];
+    return { members, key, symbol: members[0].symbol };
   });
-  return rows;
+  list.sort((a, b) => compareValues(a.key, b.key, dir) || a.symbol.localeCompare(b.symbol));
+  const out = [];
+  for (const g of list) {
+    g.members.forEach((m, i) => { m.groupSize = g.members.length; m.groupIndex = i; });
+    out.push(...g.members);
+  }
+  return out;
 }
 
 /** Contract size: 100 for most options, 1 for stocks and funds. */
@@ -1503,7 +1547,7 @@ function renderWelcome() {
 
 /** Columns. `def` = shown by default; others can be turned on in Display. */
 const POS_COLUMNS = [
-  { key: 'account', label: 'Account', def: true, cell: r => `<span class="small">${esc(r.account)}</span>` },
+  { key: 'account', label: 'Account', def: true, cell: r => `<span class="acct-name">${esc(r.account)}</span>` },
   { key: 'assetType', label: 'Asset type', cell: r => `<span class="small">${esc(r.assetType)}</span>` },
   { key: 'qty', label: 'Qty', num: true, def: true, cell: r => fmtQty(r.qty) },
   { key: 'price', label: 'Price', num: true, def: true, cell: r => fmtPrice(r.price) },
@@ -1628,7 +1672,8 @@ function renderPositionsTable() {
     const all = totalQty > 0 && selectedQty >= totalQty - 1e-9;
     const some = selectedQty > 0 && !all;
     const open = !!db.ui.expanded[r.rowKey];
-    body += `<tr class="${highlightClass(r.gainPct)}">
+    const grp = r.groupSize > 1 ? ` grp${r.groupIndex === r.groupSize - 1 ? ' grp-last' : ''}` : '';
+    body += `<tr class="${highlightClass(r.gainPct)}${grp}">
       <td class="ctl"><div class="ctl-inner">
         <button class="icon-btn sm" data-action="expand" data-row="${esc(r.rowKey)}" aria-expanded="${open}" aria-label="Show lots for ${esc(r.symbol)}" title="Show lots">${ICON.chev.replace('chev', 'chev' + (open ? ' open' : ''))}</button>
         <input type="checkbox" data-action="sell-row" data-row="${esc(r.rowKey)}" ${all ? 'checked' : ''} ${some ? 'data-indeterminate="1"' : ''} ${r.lots.length ? '' : 'disabled'} aria-label="Sell ${esc(r.symbol)}" title="Add to sell plan">
@@ -1674,7 +1719,7 @@ function renderLotsPanel(r) {
       : esc(fmtDate(l.openDate));
     html += `<tr class="${highlightClass(l.gainPct)}">
       <td data-label="Sell"><input type="checkbox" data-action="sell-lot" data-lot="${esc(l.id)}" ${sel ? 'checked' : ''} aria-label="Sell this lot"></td>
-      ${multi ? `<td data-label="Account">${esc(l.account)}</td>` : ''}
+      ${multi ? `<td data-label="Account"><span class="acct-name">${esc(l.account)}</span></td>` : ''}
       <td data-label="Open date">${dateCell}</td>
       <td data-label="Term">${termBadge(l.term)} ${!l.taxable ? '<span class="badge ta">No tax</span>' : ''} ${l.washSale && !/^(no|n)$/i.test(l.washSale) ? '<span class="badge w">Wash sale</span>' : ''}</td>
       <td class="num" data-label="Qty">${fmtQty(l.qty)}</td>

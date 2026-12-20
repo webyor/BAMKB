@@ -36,6 +36,8 @@ Click **Upload** or drop the files anywhere on the page. Regular and PCRA accoun
 
 The **⋯** menu (top right) has Save backup, Load backup, Help and Clear all data. The moon/sun button switches light and dark mode. On a phone, the tabs move to the bottom of the screen and tables become cards.
 
+Same ticker in several accounts: its rows always sit next to each other, joined by a blue bar on the left, with a divider after each ticker. Sorting ranks each ticker by its total (for amounts like market value) and sorts the accounts inside it the same way.
+
 Highlights: rows with a gain at or above your % are light green; rows with a loss at or below your % are light red.
 
 ### How the numbers are worked out
