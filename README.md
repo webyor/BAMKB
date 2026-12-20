@@ -6,7 +6,9 @@ A single file, `dashboard.html`, that turns Charles Schwab position exports into
 
 ### Try the demo
 
-Open `dashboard.html?demo` (or `index.html`, which goes straight there). The demo uses real tickers (AAPL, NVDA, QQQ, VOO, MRNA and more) with **made-up** quantities, prices, costs and dates. Nothing in the demo is saved, and it never touches your real data.
+**Live demo:** https://webyor.github.io/BAMKB/
+
+Or open `dashboard.html?demo` (or `index.html`, which goes straight there). The demo uses real tickers (AAPL, NVDA, QQQ, VOO, MRNA and more) with **made-up** quantities, prices, costs and dates. Nothing in the demo is saved, and it never touches your real data.
 
 ### Setup (one time)
 
