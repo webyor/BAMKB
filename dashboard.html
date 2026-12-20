@@ -2310,8 +2310,9 @@ const DEMO_QUOTES = {
  *  Every position has at least 2 lots, including retirement accounts (their lots are shown but
  *  left out of the tax math). A lot with no days-ago would show as "no lot info". */
 const DEMO_ACCOUNTS = [
-  // Every position has 2 to 4 lots, most with a mix of gains and losses, short
-  // and long term, so the zero-net-gain tool and wash sale checks have examples.
+  // Every position has 2 to 4 lots with both short-term (bought within the last
+  // year) and long-term lots, and most mix gains and losses, so the zero-net-gain
+  // tool and wash sale checks have examples.
   ['Individual Brokerage ...101', 'regular', 4250.00, [
     ['AAPL', [[60, 140.00, 1100], [40, 172.50, 120], [20, 235.00, 45]], 'Yes'],
     ['NVDA', [[100, 28.40, 800], [50, 118.00, 150], [30, 152.00, 90], [20, 145.50, 25]], 'No'],
@@ -2331,11 +2332,11 @@ const DEMO_ACCOUNTS = [
     ['KO', [[60, 52.00, 1000], [40, 64.50, 200]], 'Yes'],
   ]],
   ['PCRA Trust ...303', 'pcra', 955.40, [
-    ['VOO', [[50, 330.00, 1500], [30, 389.00, 400]], 'Yes'],
-    ['QQQ', [[25, 320.00, 1400], [15, 395.00, 500]], 'Yes'],
+    ['VOO', [[50, 330.00, 1500], [30, 389.00, 200]], 'Yes'],
+    ['QQQ', [[25, 320.00, 1400], [15, 395.00, 150]], 'Yes'],
     ['SCHD', [[120, 23.50, 1100], [80, 28.90, 90]], 'Yes'],
     ['NVDA', [[40, 22.00, 1300], [20, 96.00, 300]], 'No'],
-    ['MRNA', [[10, 165.00, 900], [10, 139.00, 600]], 'No'],
+    ['MRNA', [[10, 165.00, 900], [10, 139.00, 100]], 'No'],
   ]],
   ['Roth IRA ...404', 'regular', 310.00, [
     ['VTI', [[40, 185.00, 1400], [20, 232.00, 300]], 'Yes'],
