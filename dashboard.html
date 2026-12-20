@@ -59,6 +59,10 @@
   }
 
   /* ---------- Base ---------- */
+  /* Tell the browser which theme the page is in, so its built-in controls
+     (date pickers, menus, scrollbars) match the page, not the computer's setting. */
+  html { color-scheme: light; }
+  html[data-theme="dark"] { color-scheme: dark; }
   * { box-sizing: border-box; }
   html, body { margin: 0; }
   body { font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; background: var(--bg); color: var(--text); -webkit-font-smoothing: antialiased; }
@@ -101,15 +105,31 @@
 
   /* Switch */
   .switch { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; user-select: none; font-size: 13px; color: var(--text-2); }
-  .switch input { position: absolute; opacity: 0; width: 0; height: 0; }
+  .switch input[type=checkbox] { position: absolute; opacity: 0; width: 0; height: 0; border: 0; }
   .switch .track { width: 34px; height: 20px; border-radius: 999px; background: var(--border-strong); position: relative; transition: background .15s; flex: none; }
   .switch .track::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: var(--shadow-sm); transition: transform .15s; }
   .switch input:checked + .track { background: var(--accent); }
   .switch input:checked + .track::after { transform: translateX(14px); }
   .switch input:focus-visible + .track { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-  /* Checkbox */
-  input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--accent); cursor: pointer; margin: 0; }
+  /* Checkbox: drawn by the page so it looks the same on every browser and computer.
+     White box with a grey border when empty; filled with the accent color and a
+     check (or a dash when only some lots are picked) when selected. */
+  input[type=checkbox] {
+    -webkit-appearance: none; appearance: none; flex: none;
+    width: 18px; height: 18px; margin: 0; cursor: pointer; vertical-align: middle;
+    border: 1.5px solid var(--border-strong); border-radius: 5px;
+    background: var(--surface) center / 12px 12px no-repeat;
+    transition: background-color .12s, border-color .12s;
+  }
+  input[type=checkbox]:hover { border-color: var(--accent); }
+  input[type=checkbox]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  input[type=checkbox]:checked, input[type=checkbox]:indeterminate { background-color: var(--accent); border-color: var(--accent); }
+  input[type=checkbox]:checked { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.2l2.3 2.3 4.7-5' fill='none' stroke='%23ffffff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+  input[type=checkbox]:indeterminate { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 6h6' fill='none' stroke='%23ffffff' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E"); }
+  html[data-theme="dark"] input[type=checkbox]:checked { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.2l2.3 2.3 4.7-5' fill='none' stroke='%230e1015' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+  html[data-theme="dark"] input[type=checkbox]:indeterminate { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 6h6' fill='none' stroke='%230e1015' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E"); }
+  input[type=checkbox]:disabled { opacity: .4; cursor: not-allowed; }
 
   /* Segmented control */
   .seg { display: inline-flex; padding: 3px; border-radius: 10px; background: var(--surface-3); gap: 2px; }
@@ -2287,9 +2307,10 @@ const DEMO_QUOTES = {
 };
 
 /** Demo accounts: [account name, format, cash, holdings]. Holding = [symbol, [[qty, cost per share, days ago], ...], reinvest].
- *  Lots are only given for taxable accounts; a holding with no days-ago shows "no lot info". */
+ *  Every position has at least 2 lots, including retirement accounts (their lots are shown but
+ *  left out of the tax math). A lot with no days-ago would show as "no lot info". */
 const DEMO_ACCOUNTS = [
-  // Most taxable tickers have several lots with a mix of gains and losses, short
+  // Every position has 2 to 4 lots, most with a mix of gains and losses, short
   // and long term, so the zero-net-gain tool and wash sale checks have examples.
   ['Individual Brokerage ...101', 'regular', 4250.00, [
     ['AAPL', [[60, 140.00, 1100], [40, 172.50, 120], [20, 235.00, 45]], 'Yes'],
@@ -2298,28 +2319,28 @@ const DEMO_ACCOUNTS = [
     ['MSFT', [[25, 355.00, 560], [15, 445.00, 60]], 'No'],
     ['AMZN', [[40, 194.80, 210], [20, 150.00, 700]], 'No'],
     ['TSLA', [[20, 302.00, 620], [10, 241.50, 12], [15, 180.00, 500]], 'No'],
-    ['PFE', [[300, 33.10, 900]], 'Yes'],
+    ['PFE', [[200, 33.10, 900], [100, 24.50, 150]], 'Yes'],
     ['QQQ', [[15, 378.00, 1200], [10, 505.00, 75]], 'Yes'],
   ]],
   ['Joint Account ...202', 'regular', 1820.00, [
-    ['VOO', [[50, 401.00, 1300]], 'Yes'],
-    ['AAPL', [[30, 229.00, 300]], 'No'],
+    ['VOO', [[30, 401.00, 1300], [20, 520.00, 40]], 'Yes'],
+    ['AAPL', [[20, 229.00, 300], [10, 165.00, 800]], 'No'],
     ['GOOGL', [[25, 139.50, 640], [20, 182.00, 100]], 'No'],
     ['JPM', [[20, 168.00, 980], [15, 205.00, 50]], 'Yes'],
     ['AMD', [[30, 171.30, 180], [20, 98.00, 900]], 'No'],
-    ['KO', [[100, null, null]], 'Yes'],
+    ['KO', [[60, 52.00, 1000], [40, 64.50, 200]], 'Yes'],
   ]],
   ['PCRA Trust ...303', 'pcra', 955.40, [
-    ['VOO', [[80, 352.00, null]], 'Yes'],
-    ['QQQ', [[40, 348.50, null]], 'Yes'],
-    ['SCHD', [[200, 25.10, null]], 'Yes'],
-    ['NVDA', [[60, 48.00, null]], 'No'],
-    ['MRNA', [[20, 152.00, null]], 'No'],
+    ['VOO', [[50, 330.00, 1500], [30, 389.00, 400]], 'Yes'],
+    ['QQQ', [[25, 320.00, 1400], [15, 395.00, 500]], 'Yes'],
+    ['SCHD', [[120, 23.50, 1100], [80, 28.90, 90]], 'Yes'],
+    ['NVDA', [[40, 22.00, 1300], [20, 96.00, 300]], 'No'],
+    ['MRNA', [[10, 165.00, 900], [10, 139.00, 600]], 'No'],
   ]],
   ['Roth IRA ...404', 'regular', 310.00, [
-    ['VTI', [[60, 201.00, null]], 'Yes'],
-    ['COST', [[10, 598.00, null]], 'No'],
-    ['AAPL', [[20, 151.00, null]], 'No'],
+    ['VTI', [[40, 185.00, 1400], [20, 232.00, 300]], 'Yes'],
+    ['COST', [[6, 540.00, 1000], [4, 680.00, 350]], 'No'],
+    ['AAPL', [[12, 138.00, 1300], [8, 170.00, 200]], 'No'],
   ]],
 ];
 
@@ -2359,7 +2380,7 @@ function buildDemoDb() {
   for (const [name, format, cash, holdings] of DEMO_ACCOUNTS) {
     const analysis = analyzeFile(demoPositionsText(name, format, cash, holdings), name + '.csv');
     for (const sec of analysis.sections) importPositionsSection(sec, `demo-${format}.csv`);
-    // Lots with dates (taxable accounts only).
+    // Lots with purchase dates, for every account.
     const lots = [];
     for (const [sym, list] of holdings) {
       for (const [qty, cps, daysAgo] of list) {
