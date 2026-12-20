@@ -13,6 +13,9 @@
     file you can see (usually your Downloads folder).
   - Add ?demo to the address (dashboard.html?demo) to open a demo with made-up
     numbers. Demo mode never saves anything and never touches your real data.
+  - When this page is served from a website (for example the GitHub Pages demo
+    link) it only runs the demo: uploading files and loading backups are turned
+    off. Real data works only in a copy downloaded and opened from your computer.
   See README.md for the full guide.
 
   Code map:
@@ -77,6 +80,7 @@
   .pos { color: var(--gain); }
   .neg { color: var(--loss); }
   .hidden { display: none !important; }
+  a.btn, a.menu-item { text-decoration: none; } /* download links that look like buttons */
   svg.i { width: 16px; height: 16px; flex: none; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
   /* ---------- Controls ---------- */
@@ -389,7 +393,7 @@
       <button class="nav-item" data-tab="accounts"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18"/></svg><span>Accounts</span></button>
     </nav>
     <div class="top-actions">
-      <button class="btn primary" data-action="pick-files" title="Upload CSV files"><svg class="i" viewBox="0 0 24 24"><path d="M12 16V4"/><path d="M7 9l5-5 5 5"/><path d="M5 20h14"/></svg><span>Upload</span></button>
+      <button class="btn primary" id="uploadBtn" data-action="pick-files" title="Upload CSV files"><svg class="i" viewBox="0 0 24 24"><path d="M12 16V4"/><path d="M7 9l5-5 5 5"/><path d="M5 20h14"/></svg><span>Upload</span></button>
       <button class="icon-btn" data-action="toggle-theme" id="themeBtn" aria-label="Switch light or dark mode" title="Light / dark mode"></button>
       <details class="menu" id="moreMenu">
         <summary class="icon-btn" aria-label="More options" title="More"><svg class="i" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg></summary>
@@ -414,7 +418,24 @@
    ========================================================================== */
 
 /** Demo mode: dashboard.html?demo. Made-up data, nothing saved. */
-const DEMO = new URLSearchParams(location.search).has('demo');
+/** Served from a website (http/https, such as GitHub Pages) rather than opened
+ *  from a file on this computer (file://). A website copy's code could be changed
+ *  later by whoever controls the site, so it never takes real files: it only
+ *  runs the demo, and uploads and backup loading are turned off. */
+const HOSTED = location.protocol === 'http:' || location.protocol === 'https:';
+
+/** Demo mode: dashboard.html?demo, and always on a website copy. Made-up data, nothing saved. */
+const DEMO = HOSTED || new URLSearchParams(location.search).has('demo');
+
+/** Real files (CSVs and backups) can only be loaded into a downloaded copy. */
+const FILES_ALLOWED = !HOSTED;
+
+/** Stops any attempt to load a file on a website copy. Returns true when blocked. */
+function filesBlocked() {
+  if (FILES_ALLOWED) return false;
+  toast('This website copy is a demo and can\'t open your files. Download dashboard.html and open it from your computer to use your own data.', true);
+  return true;
+}
 
 /** localStorage keys. Real data and the theme choice are stored separately. */
 const STORAGE_KEY = 'investmentDashboard.v1';
@@ -967,6 +988,7 @@ function describeImport(r, fileName) {
 /** Read every chosen file. Positions are imported before lots so lots can find their account.
  *  Shows one summary message for the whole upload. */
 async function importFiles(fileList) {
+  if (filesBlocked()) return;
   const files = [...fileList];
   if (!files.length) return;
   const analyses = [];
@@ -1529,18 +1551,27 @@ function renderChrome() {
 
   document.getElementById('themeBtn').innerHTML = currentTheme() === 'dark' ? ICON.sun : ICON.moon;
 
-  document.getElementById('demoBanner').innerHTML = DEMO ? `<div class="demo-banner"><div class="inner">
-      <span><b>Demo.</b> Real tickers, made-up positions, prices and dates. Nothing you do here is saved.</span>
-      <button class="btn sm" data-action="reset-demo">${ICON.reset} Reset demo</button>
-    </div></div>` : '';
+  document.getElementById('uploadBtn').classList.toggle('hidden', !FILES_ALLOWED);
+
+  document.getElementById('demoBanner').innerHTML = !DEMO ? '' : HOSTED
+    ? `<div class="demo-banner"><div class="inner">
+        <span><b>Demo.</b> Real tickers, made-up numbers. This website copy can't open your files. To use your own, download the dashboard and open it from your computer.</span>
+        <a class="btn sm" href="dashboard.html" download="dashboard.html">${ICON.save} Download dashboard.html</a>
+        <button class="btn sm" data-action="reset-demo">${ICON.reset} Reset demo</button>
+      </div></div>`
+    : `<div class="demo-banner"><div class="inner">
+        <span><b>Demo.</b> Real tickers, made-up positions, prices and dates. Nothing you do here is saved.</span>
+        <button class="btn sm" data-action="reset-demo">${ICON.reset} Reset demo</button>
+      </div></div>`;
 
   document.getElementById('moreMenuPanel').innerHTML = `
-    <button class="menu-item" data-action="save-backup">${ICON.save} Save backup</button>
-    <button class="menu-item" data-action="pick-backup">${ICON.open} Load backup</button>
+    ${FILES_ALLOWED ? `<button class="menu-item" data-action="save-backup">${ICON.save} Save backup</button>
+    <button class="menu-item" data-action="pick-backup">${ICON.open} Load backup</button>` : ''}
     <button class="menu-item" data-action="show-help">${ICON.help} Help</button>
     ${DEMO ? `<div class="menu-sep"></div>
       <button class="menu-item" data-action="reset-demo">${ICON.reset} Reset demo</button>
-      <button class="menu-item" data-action="exit-demo">${ICON.exit} Leave demo</button>` : `<div class="menu-sep"></div>
+      ${HOSTED ? `<a class="menu-item" href="dashboard.html" download="dashboard.html">${ICON.save} Download dashboard.html</a>`
+               : `<button class="menu-item" data-action="exit-demo">${ICON.exit} Leave demo</button>`}` : `<div class="menu-sep"></div>
       <button class="menu-item danger" data-action="clear-all">${ICON.trash} Clear all data</button>`}`;
 }
 
@@ -1989,7 +2020,13 @@ function renderAccounts() {
         ${accts.length ? `<div class="card-body small muted" style="border-top:1px solid var(--border)">Accounts with PCRA, IRA, 401k and similar in the name start as retirement accounts. Uploading a newer file for the same account replaces its positions.</div>` : ''}
       </section>
       <aside class="stack">
-        <section class="card">
+        ${!FILES_ALLOWED ? `<section class="card">
+          <div class="card-head"><h2>Use your own files</h2></div>
+          <div class="card-body stack">
+            <p class="small muted">This website copy is a demo. It can't open CSV files or backups. To use your own data, download the dashboard, save it on your computer and open it from there. Your files then stay on your computer.</p>
+            <a class="btn primary" href="dashboard.html" download="dashboard.html">${ICON.save} Download dashboard.html</a>
+          </div>
+        </section>` : `<section class="card">
           <div class="card-head"><h2>Add files</h2><button class="icon-btn sm" data-action="show-help" aria-label="How to export from Schwab" title="How to export">${ICON.help}</button></div>
           <div class="card-body"><div class="drop" data-action="pick-files"><b style="color:var(--text)">Drop CSV files here</b><div class="small">or click to choose. Positions and lot files.</div></div></div>
         </section>
@@ -2003,7 +2040,7 @@ function renderAccounts() {
             </div>
             ${DEMO ? '' : `<button class="btn ghost danger sm" data-action="clear-all">${ICON.trash} Clear all data</button>`}
           </div>
-        </section>
+        </section>`}
       </aside>
     </div>`;
 }
@@ -2030,6 +2067,7 @@ function showHelp() {
         <li>Retirement accounts (PCRA, IRA, 401k) are left out of the tax math. Change it per account on the Accounts tab.</li>
         <li>Tax figures are estimates using your rates. Not tax advice.</li>
         <li>Your data never leaves this computer. The page blocks all internet access.</li>
+        <li>The website copy (the shared demo link) only runs the demo and can't open files. Use a downloaded copy for your own data.</li>
       </ul>
     </div>
   </div></div>`;
@@ -2055,8 +2093,8 @@ document.addEventListener('click', e => {
   if (el.closest('.menu-panel') && el.classList.contains('menu-item')) closeMenus();
 
   switch (a) {
-    case 'pick-files': document.getElementById('fileInput').click(); break;
-    case 'pick-backup': document.getElementById('backupInput').click(); break;
+    case 'pick-files': if (!filesBlocked()) document.getElementById('fileInput').click(); break;
+    case 'pick-backup': if (!filesBlocked()) document.getElementById('backupInput').click(); break;
     case 'save-backup': saveBackup(); break;
     case 'show-help': showHelp(); break;
     case 'close-modal': if (e.target === el || el.tagName === 'BUTTON') document.getElementById('modalRoot').innerHTML = ''; break;
@@ -2234,6 +2272,8 @@ window.addEventListener('drop', e => {
   e.preventDefault(); dragDepth = 0; document.body.classList.remove('dragging');
   if (e.dataTransfer.files && e.dataTransfer.files.length) importFiles(e.dataTransfer.files);
 });
+// On a website copy, also switch off the hidden file pickers themselves.
+if (!FILES_ALLOWED) ['fileInput', 'backupInput'].forEach(id => { document.getElementById(id).disabled = true; });
 
 /* ==========================================================================
    10. Backups, theme, demo data, start
@@ -2251,7 +2291,7 @@ function saveBackup() {
 }
 
 async function loadBackup(file) {
-  if (!file) return;
+  if (!file || filesBlocked()) return;
   try {
     const data = JSON.parse(await file.text());
     if (!data || typeof data !== 'object' || !data.accounts) throw new Error('This is not a dashboard backup file.');

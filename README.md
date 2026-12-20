@@ -10,9 +10,11 @@ A single file, `dashboard.html`, that turns Charles Schwab position exports into
 
 Or open `dashboard.html?demo` (or `index.html`, which goes straight there). The demo uses real tickers (AAPL, NVDA, QQQ, VOO, MRNA and more) with **made-up** quantities, prices, costs and dates. Nothing in the demo is saved, and it never touches your real data.
 
+The website copy only runs the demo. Upload and Load backup are turned off there, so your CSV files never go into a page that lives on a website. To use your own data, download `dashboard.html` (there is a **Download dashboard.html** button in the demo) and open it from your computer.
+
 ### Setup (one time)
 
-1. Download `dashboard.html` (on GitHub: open the file, then click the download button).
+1. Download `dashboard.html` (click **Download dashboard.html** in the live demo, or on GitHub open the file and click the download button).
 2. Save it in a folder you can find, for example `Documents/Investments`.
 3. Double-click it. It opens in your web browser (Chrome, Edge, Safari or Firefox).
 
@@ -61,6 +63,7 @@ Highlights: rows with a gain at or above your % are light green; rows with a los
 ### Privacy
 
 - The page blocks all internet requests (Content-Security-Policy), so it can't send your data anywhere.
+- The website copy (GitHub Pages) can't open files at all. Real data only goes into a copy saved on your computer, which can't change unless you replace the file yourself.
 - `.gitignore` keeps CSV files and backup files out of this GitHub repository.
 
 ### If a file doesn't load
