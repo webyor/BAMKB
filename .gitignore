@@ -1,0 +1,9 @@
+# Never commit personal financial data.
+# Schwab exports (positions, lots, unrealized gain/loss)
+*.csv
+*.CSV
+*.tsv
+*.xlsx
+*.xls
+# Dashboard backups (they contain your positions)
+portfolio-backup*.json
