@@ -6,205 +6,389 @@
   Investment Dashboard (single file, works offline)
   ==================================================
   - Open this file in Chrome, Edge, Safari or Firefox. Nothing to install.
-  - It reads Charles Schwab position CSVs (regular and PCRA) and lot CSVs.
+  - Reads Charles Schwab position CSVs (regular and PCRA) and lot CSVs.
   - All data stays on this computer. The Content-Security-Policy below blocks
     every network request, so the page cannot send your data anywhere.
-  - Data is saved in this browser automatically. Use "Save backup" to write a
-    copy to a file you can see (usually your Downloads folder).
+  - Data saves in this browser automatically. "Save backup" writes a copy to a
+    file you can see (usually your Downloads folder).
+  - Add ?demo to the address (dashboard.html?demo) to open a demo with made-up
+    numbers. Demo mode never saves anything and never touches your real data.
   See README.md for the full guide.
+
+  Code map:
+    1. Constants, storage, demo switch     6. Lots, sell plan and tax math
+    2. Helpers (numbers, dates, format)    7. Filtering and table rows
+    3. CSV reading                         8. Rendering (views and regions)
+    4. Importing                           9. Events
+    5. "Which column is which" dialog     10. Backups, theme, demo data, start
 -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; form-action 'none'">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
 <title>Investment Dashboard</title>
 <style>
+  /* ---------- Design tokens (light) ---------- */
   :root {
-    --bg: #f6f7f9; --card: #ffffff; --text: #1d2330; --muted: #667085; --line: #e3e6eb;
-    --accent: #2f5fd0; --accent-soft: #e8eefb;
-    --gain-bg: #e7f6ec; --gain-text: #1e7b3c;   /* light green highlight */
-    --loss-bg: #fdecec; --loss-text: #b42323;   /* light red highlight */
-    --warn-bg: #fff6e0; --warn-text: #8a5a00;
+    --bg: #f5f6f8; --surface: #ffffff; --surface-2: #f8f9fb; --surface-3: #f1f3f6;
+    --border: #e4e7ec; --border-strong: #d0d5dd;
+    --text: #101828; --text-2: #475467; --muted: #667085;
+    --accent: #2e5bda; --accent-hover: #2349b8; --accent-soft: #eef3ff; --on-accent: #ffffff;
+    --gain: #15803d; --gain-bg: #ecf8f0;     /* light green row highlight */
+    --loss: #c0362c; --loss-bg: #fdf0ef;     /* light red row highlight */
+    --warn: #8a5300; --warn-bg: #fff7e8; --warn-border: #f5dfb3;
+    --info-bg: #f2f6ff;
+    --st: #9a5b00; --st-bg: #fff3e0; --lt: #1f4fa3; --lt-bg: #e8f0ff; --ta: #5b3a99; --ta-bg: #f1ebfb;
+    --shadow-sm: 0 1px 2px rgba(16,24,40,.06);
+    --shadow-md: 0 8px 24px rgba(16,24,40,.12);
+    --radius: 12px; --radius-sm: 8px;
+    --topbar-h: 60px;
   }
+  /* ---------- Design tokens (dark) ---------- */
+  html[data-theme="dark"] {
+    --bg: #0e1015; --surface: #161a21; --surface-2: #1b2029; --surface-3: #212732;
+    --border: #2a303c; --border-strong: #3a4250;
+    --text: #e7e9ee; --text-2: #b6bdca; --muted: #8b94a5;
+    --accent: #7d9bff; --accent-hover: #9bb2ff; --accent-soft: rgba(125,155,255,.14); --on-accent: #0e1015;
+    --gain: #5fd08b; --gain-bg: rgba(52,168,83,.13);
+    --loss: #ff8f86; --loss-bg: rgba(240,82,72,.13);
+    --warn: #ffc874; --warn-bg: rgba(255,183,77,.10); --warn-border: rgba(255,183,77,.28);
+    --info-bg: rgba(125,155,255,.08);
+    --st: #ffbf66; --st-bg: rgba(255,170,60,.14); --lt: #9cbcff; --lt-bg: rgba(125,155,255,.16); --ta: #c9b0ff; --ta-bg: rgba(170,130,255,.15);
+    --shadow-sm: 0 1px 2px rgba(0,0,0,.4);
+    --shadow-md: 0 10px 30px rgba(0,0,0,.5);
+  }
+
+  /* ---------- Base ---------- */
   * { box-sizing: border-box; }
-  body { margin: 0; font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; background: var(--bg); color: var(--text); }
-  header { background: var(--card); border-bottom: 1px solid var(--line); padding: 14px 20px; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
-  header h1 { font-size: 19px; margin: 0; }
-  main { padding: 16px 20px 60px; max-width: 1700px; margin: 0 auto; }
-  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; margin-bottom: 14px; }
-  .card h2 { font-size: 15px; margin: 0 0 10px; }
-  .card h3 { font-size: 14px; margin: 14px 0 8px; }
-  .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
-  label.field { display: flex; flex-direction: column; font-size: 12px; color: var(--muted); gap: 3px; }
-  input, select, button { font: inherit; }
-  input[type=number], input[type=text], input[type=date], select { padding: 5px 8px; border: 1px solid #cfd4dc; border-radius: 6px; background: #fff; color: var(--text); }
-  input[type=number] { width: 110px; }
-  button { padding: 6px 12px; border-radius: 6px; border: 1px solid #cfd4dc; background: #fff; cursor: pointer; color: var(--text); }
-  button:hover { background: #f1f3f6; }
-  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-  button.primary:hover { background: #274fae; }
-  button.small { padding: 2px 8px; font-size: 12px; }
-  button.danger { color: var(--loss-text); }
+  html, body { margin: 0; }
+  body { font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; background: var(--bg); color: var(--text); -webkit-font-smoothing: antialiased; }
+  h1, h2, h3 { margin: 0; font-weight: 600; letter-spacing: -0.01em; }
+  h2 { font-size: 15px; }
+  h3 { font-size: 13px; color: var(--text-2); }
+  a { color: var(--accent); }
+  p { margin: 0 0 8px; }
+  .num, .tnum { font-variant-numeric: tabular-nums; }
   .muted { color: var(--muted); }
-  .small-text { font-size: 12px; }
-  .drop { border: 2px dashed #b8c2d3; border-radius: 10px; padding: 18px; text-align: center; color: var(--muted); background: #fbfcfe; cursor: pointer; }
-  .drop.over { border-color: var(--accent); background: var(--accent-soft); }
-  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
-  .chip { padding: 4px 10px; border-radius: 999px; border: 1px solid #cfd4dc; background: #fff; cursor: pointer; font-size: 13px; }
-  .chip.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
-  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin-bottom: 14px; }
-  .stat { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; }
-  .stat .label { font-size: 12px; color: var(--muted); }
-  .stat .value { font-size: 18px; font-weight: 600; margin-top: 2px; }
-  .tabs { display: flex; gap: 4px; margin-bottom: -1px; flex-wrap: wrap; }
-  .tab { padding: 8px 14px; border: 1px solid var(--line); border-bottom: none; border-radius: 8px 8px 0 0; background: #eef0f4; cursor: pointer; }
-  .tab.on { background: var(--card); font-weight: 600; }
-  .tabpanel { border-top-left-radius: 0; }
-  .table-wrap { overflow-x: auto; }
-  table { border-collapse: collapse; width: 100%; font-size: 13px; }
-  th, td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
-  th { background: #f3f5f8; font-weight: 600; position: sticky; top: 0; cursor: pointer; user-select: none; }
-  th.nosort { cursor: default; }
-  td.num, th.num { text-align: right; }
-  tr.hl-gain > td { background: var(--gain-bg); }
-  tr.hl-loss > td { background: var(--loss-bg); }
-  tr.total > td { font-weight: 600; background: #f3f5f8; }
-  .pos { color: var(--gain-text); }
-  .neg { color: var(--loss-text); }
-  .lots-row > td { background: #fafbfc; padding: 8px 8px 12px 36px; }
-  .lots-row table { background: #fff; border: 1px solid var(--line); }
-  .badge { display: inline-block; padding: 1px 6px; border-radius: 4px; font-size: 11px; background: #eef0f4; color: var(--muted); }
-  .badge.st { background: #fff1e0; color: #8a4b00; }
-  .badge.lt { background: #e5f0ff; color: #234e9c; }
-  .badge.unk { background: #f0f0f0; color: #666; }
-  .badge.ta { background: #efe8fb; color: #5b3a99; }
-  .badge.w { background: var(--loss-bg); color: var(--loss-text); }
-  .warn { background: var(--warn-bg); color: var(--warn-text); border-radius: 8px; padding: 8px 12px; margin: 8px 0; }
-  .warn ul { margin: 4px 0 0 18px; padding: 0; }
-  .info { background: var(--accent-soft); border-radius: 8px; padding: 8px 12px; margin: 8px 0; }
-  .expander { cursor: pointer; display: inline-block; width: 16px; color: var(--muted); }
-  .summary-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
-  .summary-grid .stat .value { font-size: 16px; }
-  #toasts { position: fixed; right: 16px; bottom: 16px; display: flex; flex-direction: column; gap: 8px; z-index: 50; max-width: 420px; }
-  .toast { background: #1d2330; color: #fff; padding: 10px 14px; border-radius: 8px; box-shadow: 0 4px 14px rgba(0,0,0,.2); font-size: 13px; }
-  .toast.error { background: #8f1d1d; }
-  .modal-bg { position: fixed; inset: 0; background: rgba(15,20,30,.45); display: flex; align-items: center; justify-content: center; z-index: 40; }
-  .modal { background: #fff; border-radius: 12px; padding: 18px 20px; width: min(980px, 95vw); max-height: 90vh; overflow: auto; }
-  .modal h2 { margin-top: 0; font-size: 17px; }
-  .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
+  .small { font-size: 12px; }
+  .pos { color: var(--gain); }
+  .neg { color: var(--loss); }
   .hidden { display: none !important; }
-  input.sellqty { width: 95px; }
-  .help p, .help li { max-width: 900px; }
+  svg.i { width: 16px; height: 16px; flex: none; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+  /* ---------- Controls ---------- */
+  input, select, button, textarea { font: inherit; color: inherit; }
+  .input, input[type=number], input[type=text], input[type=date], input[type=search], select {
+    height: 34px; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
+    background: var(--surface); color: var(--text); min-width: 0;
+  }
+  input:focus-visible, select:focus-visible, button:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  input[type=number] { width: 100%; }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 34px; padding: 0 14px; border-radius: var(--radius-sm);
+    border: 1px solid var(--border-strong); background: var(--surface); cursor: pointer; white-space: nowrap; font-weight: 500; }
+  .btn:hover { background: var(--surface-3); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+  .btn.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+  .btn.ghost { border-color: transparent; background: transparent; }
+  .btn.ghost:hover { background: var(--surface-3); }
+  .btn.danger { color: var(--loss); }
+  .btn.sm { height: 28px; padding: 0 10px; font-size: 13px; }
+  .btn:disabled { opacity: .5; cursor: not-allowed; }
+  .icon-btn { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: var(--radius-sm); border: 1px solid transparent; background: transparent; cursor: pointer; color: var(--text-2); }
+  .icon-btn:hover { background: var(--surface-3); color: var(--text); }
+  .icon-btn.sm { width: 28px; height: 28px; }
+  label.field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--text-2); font-weight: 500; }
+  .field-hint { font-weight: 400; color: var(--muted); }
+
+  /* Switch */
+  .switch { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; user-select: none; font-size: 13px; color: var(--text-2); }
+  .switch input { position: absolute; opacity: 0; width: 0; height: 0; }
+  .switch .track { width: 34px; height: 20px; border-radius: 999px; background: var(--border-strong); position: relative; transition: background .15s; flex: none; }
+  .switch .track::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: var(--shadow-sm); transition: transform .15s; }
+  .switch input:checked + .track { background: var(--accent); }
+  .switch input:checked + .track::after { transform: translateX(14px); }
+  .switch input:focus-visible + .track { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  /* Checkbox */
+  input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--accent); cursor: pointer; margin: 0; }
+
+  /* Segmented control */
+  .seg { display: inline-flex; padding: 3px; border-radius: 10px; background: var(--surface-3); gap: 2px; }
+  .seg button { border: 0; background: transparent; padding: 6px 14px; border-radius: 8px; cursor: pointer; font-weight: 500; color: var(--text-2); }
+  .seg button.on { background: var(--surface); color: var(--text); box-shadow: var(--shadow-sm); }
+
+  /* Chips */
+  .chips { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding: 2px 0; }
+  .chips::-webkit-scrollbar { display: none; }
+  .chip { flex: none; height: 30px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--border-strong); background: var(--surface); cursor: pointer; font-size: 13px; color: var(--text-2); white-space: nowrap; }
+  .chip:hover { background: var(--surface-3); }
+  .chip.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 500; }
+
+  /* Badges */
+  .badge { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 6px; font-size: 11px; font-weight: 600; background: var(--surface-3); color: var(--muted); white-space: nowrap; }
+  .badge.st { background: var(--st-bg); color: var(--st); }
+  .badge.lt { background: var(--lt-bg); color: var(--lt); }
+  .badge.ta { background: var(--ta-bg); color: var(--ta); }
+  .badge.w { background: var(--loss-bg); color: var(--loss); }
+  .pill { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--accent); color: var(--on-accent); font-size: 11px; font-weight: 700; }
+
+  /* Menus (built on <details>) */
+  details.menu { position: relative; }
+  details.menu > summary { list-style: none; }
+  details.menu > summary::-webkit-details-marker { display: none; }
+  .menu-panel { position: absolute; top: calc(100% + 6px); right: 0; z-index: 30; min-width: 220px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-md); padding: 6px; }
+  .menu-panel.wide { min-width: 300px; padding: 12px; }
+  .menu-item { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; border: 0; background: transparent; border-radius: 8px; cursor: pointer; text-align: left; color: var(--text); }
+  .menu-item:hover { background: var(--surface-3); }
+  .menu-item.danger { color: var(--loss); }
+  .menu-sep { height: 1px; background: var(--border); margin: 6px 2px; }
+  .menu-title { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 4px 0 8px; }
+  .check-list { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; }
+  .check-list label { display: flex; gap: 8px; align-items: center; font-size: 13px; cursor: pointer; }
+
+  /* ---------- Top bar and navigation ---------- */
+  .topbar { position: sticky; top: 0; z-index: 20; background: color-mix(in srgb, var(--surface) 92%, transparent); backdrop-filter: saturate(1.4) blur(8px); border-bottom: 1px solid var(--border); }
+  .topbar-inner { max-width: 1480px; margin: 0 auto; height: var(--topbar-h); padding: 0 20px; display: flex; align-items: center; gap: 20px; }
+  .brand { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+  .brand .name { font-weight: 700; font-size: 16px; white-space: nowrap; }
+  .brand .asof { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .nav { display: flex; gap: 2px; margin-left: 8px; }
+  .nav-item { display: inline-flex; align-items: center; gap: 7px; height: 36px; padding: 0 12px; border: 0; background: transparent; border-radius: 8px; cursor: pointer; color: var(--text-2); font-weight: 500; }
+  .nav-item:hover { background: var(--surface-3); color: var(--text); }
+  .nav-item.on { background: var(--accent-soft); color: var(--accent); }
+  .top-actions { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+
+  .demo-banner { background: var(--warn-bg); border-bottom: 1px solid var(--warn-border); color: var(--warn); font-size: 13px; }
+  .demo-banner .inner { max-width: 1480px; margin: 0 auto; padding: 8px 20px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .demo-banner .inner b { color: var(--text); }
+  .demo-banner .btn { height: 28px; font-size: 12px; }
+
+  main { max-width: 1480px; margin: 0 auto; padding: 20px 20px 40px; }
+
+  /* ---------- Cards and layout ---------- */
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-sm); }
+  .card + .card { margin-top: 16px; }
+  .card-pad { padding: 16px 18px; }
+  .card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 18px; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+  .card-head .sub { font-size: 12px; color: var(--muted); font-weight: 400; }
+  .card-body { padding: 16px 18px; }
+  .stack > * + * { margin-top: 12px; }
+  .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .grid-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .split { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 16px; align-items: start; }
+  .sticky-side { position: sticky; top: calc(var(--topbar-h) + 16px); }
+
+  /* Toolbar above the positions table */
+  .toolbar { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; }
+  .toolbar .chips { flex: 1 1 260px; min-width: 0; }
+  .toolbar-right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .search { position: relative; display: flex; align-items: center; }
+  .search svg { position: absolute; left: 10px; color: var(--muted); pointer-events: none; }
+  .search input { padding-left: 32px; padding-right: 30px; width: 230px; }
+  .search .clear { position: absolute; right: 3px; }
+
+  /* KPI strip */
+  .kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+  .kpi { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; box-shadow: var(--shadow-sm); min-width: 0; }
+  .kpi .label { font-size: 12px; color: var(--muted); font-weight: 500; }
+  .kpi .value { font-size: 22px; font-weight: 650; margin-top: 4px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .kpi .delta { font-size: 12px; margin-top: 2px; font-variant-numeric: tabular-nums; }
+
+  /* ---------- Tables ---------- */
+  .table-wrap { overflow-x: auto; }
+  table { border-collapse: separate; border-spacing: 0; width: 100%; font-size: 13px; }
+  th, td { padding: 10px 12px; text-align: left; white-space: nowrap; border-bottom: 1px solid var(--border); vertical-align: middle; }
+  thead th { position: sticky; top: 0; z-index: 1; background: var(--surface-2); color: var(--text-2); font-size: 12px; font-weight: 600; cursor: pointer; user-select: none; }
+  thead th.nosort { cursor: default; }
+  thead th .arrow { color: var(--accent); margin-left: 3px; }
+  th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  tbody tr:hover > td { background: var(--surface-2); }
+  tr.hl-gain > td, tr.hl-gain:hover > td { background: var(--gain-bg); }
+  tr.hl-loss > td, tr.hl-loss:hover > td { background: var(--loss-bg); }
+  tfoot td { font-weight: 600; background: var(--surface-2); border-bottom: 0; font-variant-numeric: tabular-nums; }
+  td .sym { font-weight: 650; }
+  td .sub { font-size: 12px; color: var(--muted); max-width: 240px; overflow: hidden; text-overflow: ellipsis; }
+  td .two { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.25; }
+  td .two .sub { max-width: none; }
+  td.ctl { width: 64px; padding-right: 0; }
+  td.ctl .ctl-inner { display: flex; align-items: center; gap: 6px; }
+  .chev { transition: transform .15s; }
+  .chev.open { transform: rotate(90deg); }
+  tr.lots-row > td { background: var(--surface-2) !important; padding: 0; }
+  .lots-panel { padding: 12px 16px 16px 64px; }
+  .lots-panel table { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden; }
+  .lots-panel thead th { background: var(--surface-3); cursor: default; }
+  .addlot { display: flex; gap: 8px; align-items: end; flex-wrap: wrap; margin-top: 10px; }
+  .addlot input, .addlot select { width: 150px; }
+  input.qty-in { width: 100px; height: 30px; text-align: right; }
+  .of { font-size: 12px; color: var(--muted); margin-left: 4px; }
+  .empty { padding: 36px 18px; text-align: center; color: var(--muted); }
+
+  /* ---------- Alerts ---------- */
+  .alert { border-radius: var(--radius-sm); padding: 10px 12px; font-size: 13px; }
+  .alert.warn { background: var(--warn-bg); color: var(--warn); border: 1px solid var(--warn-border); }
+  .alert.info { background: var(--info-bg); color: var(--text-2); }
+  .alert ul { margin: 6px 0 0 18px; padding: 0; }
+  .alert li + li { margin-top: 4px; }
+  details.alert > summary { cursor: pointer; font-weight: 600; }
+
+  /* ---------- Sell summary ---------- */
+  .summary-list { display: grid; grid-template-columns: 1fr auto; gap: 8px 12px; font-size: 13px; }
+  .summary-list dt { color: var(--text-2); }
+  .summary-list dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; font-weight: 500; }
+  .summary-total { display: flex; justify-content: space-between; align-items: baseline; padding: 14px 0 4px; margin-top: 12px; border-top: 1px solid var(--border); }
+  .summary-total .label { font-weight: 600; }
+  .summary-total .value { font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  details.section { border-top: 1px solid var(--border); }
+  details.section > summary { cursor: pointer; padding: 12px 18px; font-weight: 600; font-size: 13px; list-style: none; display: flex; justify-content: space-between; align-items: center; }
+  details.section > summary::-webkit-details-marker { display: none; }
+  details.section > summary::after { content: "▸"; color: var(--muted); transition: transform .15s; }
+  details.section[open] > summary::after { transform: rotate(90deg); }
+  details.section > .section-body { padding: 0 18px 16px; }
+
+  /* ---------- Upload ---------- */
+  .drop { border: 1.5px dashed var(--border-strong); border-radius: var(--radius); padding: 22px; text-align: center; color: var(--text-2); background: var(--surface-2); cursor: pointer; transition: border-color .15s, background .15s; }
+  .drop:hover { border-color: var(--accent); }
+  body.dragging .drop { border-color: var(--accent); background: var(--accent-soft); }
+  body.dragging::after { content: "Drop files to add them"; position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; font-size: 20px; font-weight: 600; color: var(--accent); background: color-mix(in srgb, var(--bg) 80%, transparent); border: 3px dashed var(--accent); pointer-events: none; }
+  .hero { max-width: 640px; margin: 40px auto; text-align: center; }
+  .hero h1 { font-size: 26px; margin-bottom: 8px; }
+  .hero .lead { color: var(--text-2); font-size: 15px; margin-bottom: 20px; }
+  .hero .drop { padding: 40px 20px; }
+  .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 20px; text-align: left; }
+  .step { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 14px; font-size: 13px; color: var(--text-2); }
+  .step b { display: block; color: var(--text); margin-bottom: 2px; }
+
+  /* Accounts view */
+  .acct-list { display: flex; flex-direction: column; }
+  .acct { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) auto auto; gap: 16px; align-items: center; padding: 14px 18px; border-bottom: 1px solid var(--border); }
+  .acct:last-child { border-bottom: 0; }
+  .acct .name { font-weight: 600; }
+  .acct .meta { font-size: 12px; color: var(--muted); }
+  .acct .money { font-variant-numeric: tabular-nums; font-size: 13px; }
+
+  /* ---------- Toasts and modal ---------- */
+  #toasts { position: fixed; right: 16px; bottom: 16px; display: flex; flex-direction: column; gap: 8px; z-index: 70; max-width: min(420px, calc(100vw - 32px)); }
+  .toast { background: var(--text); color: var(--bg); padding: 10px 14px; border-radius: 10px; box-shadow: var(--shadow-md); font-size: 13px; white-space: pre-line; }
+  .toast.error { background: var(--loss); color: #fff; }
+  .modal-bg { position: fixed; inset: 0; background: rgba(10,14,22,.5); display: flex; align-items: center; justify-content: center; z-index: 80; padding: 16px; }
+  .modal { background: var(--surface); color: var(--text); border-radius: 14px; width: min(940px, 100%); max-height: 92vh; overflow: auto; box-shadow: var(--shadow-md); }
+  .modal-head { display: flex; justify-content: space-between; align-items: center; padding: 16px 20px; border-bottom: 1px solid var(--border); position: sticky; top: 0; background: var(--surface); }
+  .modal-body { padding: 16px 20px; }
+  .modal-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 14px 20px; border-top: 1px solid var(--border); }
+  .modal .preview { max-height: 220px; overflow: auto; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+  .modal .preview td { font-size: 12px; padding: 6px 8px; }
+  .modal .preview tr.hdr td { background: var(--accent-soft); font-weight: 600; }
+  .help ol, .help ul { padding-left: 20px; margin: 6px 0 14px; }
+  .help li { margin: 4px 0; }
+
+  /* ---------- Tablet ---------- */
+  @media (max-width: 1100px) {
+    .split { grid-template-columns: 1fr; }
+    .sticky-side { position: static; }
+    .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .brand .asof { display: none; }
+  }
+
+  /* ---------- Phone ---------- */
+  @media (max-width: 760px) {
+    :root { --topbar-h: 54px; }
+    .topbar-inner { padding: 0 14px; gap: 10px; }
+    .brand .name { font-size: 15px; }
+    .top-actions .btn.primary span { display: none; }
+    .top-actions .btn.primary { width: 34px; padding: 0; }
+    /* Bottom tab bar */
+    .nav { position: fixed; left: 0; right: 0; bottom: 0; margin: 0; z-index: 25; background: var(--surface); border-top: 1px solid var(--border); padding: 6px 6px calc(6px + env(safe-area-inset-bottom)); justify-content: space-around; }
+    .nav-item { flex-direction: column; gap: 2px; height: 48px; padding: 0 8px; font-size: 11px; flex: 1; position: relative; }
+    .nav-item .pill { position: absolute; top: 2px; right: calc(50% - 22px); }
+    main { padding: 14px 12px calc(90px + env(safe-area-inset-bottom)); }
+    #toasts { bottom: calc(76px + env(safe-area-inset-bottom)); right: 12px; left: 12px; max-width: none; }
+    .demo-banner .inner { padding: 8px 14px; }
+    .toolbar { gap: 8px; }
+    .toolbar .chips { flex-basis: 100%; }
+    .toolbar-right { width: 100%; }
+    .search { flex: 1; }
+    .search input { width: 100%; }
+    .kpi .value { font-size: 18px; }
+    .grid-form { grid-template-columns: 1fr 1fr; }
+    .steps { grid-template-columns: 1fr; }
+    .card-head, .card-body { padding-left: 14px; padding-right: 14px; }
+    .acct { grid-template-columns: 1fr auto; padding: 12px 14px; }
+    .menu-panel.wide { position: fixed; left: 12px; right: 12px; top: auto; bottom: calc(80px + env(safe-area-inset-bottom)); min-width: 0; }
+
+    /* A blurred, see-through top bar would trap the fixed bottom tab bar inside it, so use a solid one. */
+    .topbar { backdrop-filter: none; -webkit-backdrop-filter: none; background: var(--surface); }
+    #displayMenu summary span { display: none; }
+
+    /* Tables become two-column cards: label above value */
+    table.rt thead { display: none; }
+    table.rt, table.rt tbody, table.rt tfoot { display: block; }
+    table.rt tr { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 16px; position: relative; padding: 12px 14px; border-bottom: 1px solid var(--border); }
+    table.rt td { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; border: 0; padding: 0; white-space: normal; text-align: left; min-width: 0; }
+    table.rt td.num { text-align: left; }
+    table.rt td[data-label]::before { content: attr(data-label); color: var(--muted); font-size: 11px; font-weight: 500; }
+    table.rt td.c-head { grid-column: 1 / -1; display: block; padding-right: 84px; }
+    table.rt td.c-head .sub { max-width: none; white-space: normal; }
+    table.rt td.ctl { position: absolute; top: 12px; right: 12px; width: auto; padding: 0; }
+    table.rt td .two { flex-direction: row; gap: 6px; align-items: baseline; flex-wrap: wrap; }
+    table.rt tfoot tr { background: var(--surface-2); }
+    table.rt tfoot td:empty, table.rt td.hide-m { display: none; }
+    table.rt tr.hl-gain { background: var(--gain-bg); }
+    table.rt tr.hl-loss { background: var(--loss-bg); }
+    table.rt tr > td, table.rt tr:hover > td, table.rt tr.hl-gain > td, table.rt tr.hl-loss > td { background: transparent; }
+    table.rt tr.lots-row { display: block; padding: 0; background: var(--surface-2); }
+    table.rt tr.lots-row > td { display: block; text-align: left; }
+    .lots-panel { padding: 10px; }
+    .lots-panel table.rt { border-radius: var(--radius-sm); }
+    .addlot input, .addlot select { width: 100%; }
+    .addlot > * { flex: 1 1 45%; }
+  }
 </style>
 </head>
 <body>
 
-<header>
-  <h1>Investment Dashboard</h1>
-  <div class="row">
-    <button class="primary" data-action="pick-files">Upload CSV files</button>
-    <button data-action="save-backup" title="Download a copy of everything to a file">Save backup</button>
-    <button data-action="pick-backup">Load backup</button>
-    <button class="danger" data-action="clear-all">Clear all data</button>
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand">
+      <span class="name">Investment Dashboard</span>
+      <span class="asof" id="asOf"></span>
+    </div>
+    <nav class="nav" id="nav" aria-label="Sections">
+      <button class="nav-item" data-tab="positions"><svg class="i" viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/></svg><span>Positions</span></button>
+      <button class="nav-item" data-tab="sell"><svg class="i" viewBox="0 0 24 24"><path d="M6 2h12l2 6H4z"/><path d="M4 8v13h16V8"/><path d="M9 13h6"/></svg><span>Sell plan</span><span class="pill hidden" id="sellBadge"></span></button>
+      <button class="nav-item" data-tab="targets"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></svg><span>Targets</span></button>
+      <button class="nav-item" data-tab="accounts"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18"/></svg><span>Accounts</span></button>
+    </nav>
+    <div class="top-actions">
+      <button class="btn primary" data-action="pick-files" title="Upload CSV files"><svg class="i" viewBox="0 0 24 24"><path d="M12 16V4"/><path d="M7 9l5-5 5 5"/><path d="M5 20h14"/></svg><span>Upload</span></button>
+      <button class="icon-btn" data-action="toggle-theme" id="themeBtn" aria-label="Switch light or dark mode" title="Light / dark mode"></button>
+      <details class="menu" id="moreMenu">
+        <summary class="icon-btn" aria-label="More options" title="More"><svg class="i" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg></summary>
+        <div class="menu-panel" id="moreMenuPanel"></div>
+      </details>
+    </div>
   </div>
-  <input type="file" id="fileInput" accept=".csv,.txt,.tsv,text/csv,text/plain" multiple class="hidden">
-  <input type="file" id="backupInput" accept=".json,application/json" class="hidden">
 </header>
+<div id="demoBanner"></div>
+<main id="view"></main>
 
-<main>
-  <div id="storageWarning" class="warn hidden">
-    This browser is not letting the page save data. Your work will be lost when you close the tab.
-    Use <b>Save backup</b> before closing, and <b>Load backup</b> next time.
-  </div>
-
-  <!-- Upload + accounts -->
-  <section class="card">
-    <div id="dropZone" class="drop" data-action="pick-files">
-      <b>Drop your Schwab CSV files here</b> or click to choose them.<br>
-      <span class="small-text">You can add one file or many at once: positions files from each account, and lot files (Unrealized Gain/Loss, lot details) if you have them.</span>
-    </div>
-    <div id="accountsPanel"></div>
-  </section>
-
-  <!-- Settings -->
-  <section class="card">
-    <h2>Settings</h2>
-    <div class="row">
-      <label class="field">Highlight gains at or above (%)
-        <input type="number" step="any" min="0" id="setGain" placeholder="e.g. 20">
-      </label>
-      <label class="field">Highlight losses at or below (−%)
-        <input type="number" step="any" min="0" id="setLoss" placeholder="e.g. 10">
-      </label>
-      <label class="field">Short-term tax rate (%)
-        <input type="number" step="any" min="0" max="100" id="setST" placeholder="your rate">
-      </label>
-      <label class="field">Long-term tax rate (%)
-        <input type="number" step="any" min="0" max="100" id="setLT" placeholder="your rate">
-      </label>
-      <label class="field">Planned sale date
-        <input type="date" id="setSaleDate">
-      </label>
-      <label class="field">Other short-term gains this year ($)
-        <input type="number" step="any" id="setOtherST" placeholder="0">
-      </label>
-      <label class="field">Other long-term gains this year ($)
-        <input type="number" step="any" id="setOtherLT" placeholder="0">
-      </label>
-      <label class="field">Yearly loss limit vs. income ($)
-        <input type="number" step="any" min="0" id="setLossLimit" placeholder="3000">
-      </label>
-      <label class="field" style="flex-direction:row;align-items:center;gap:6px;color:var(--text)">
-        <input type="checkbox" id="setFractional"> Allow fractional shares in suggestions
-      </label>
-    </div>
-    <p class="muted small-text" style="margin:8px 0 0">
-      Tax rates: put in your combined rate (federal plus state, plus 3.8% if the net investment income tax applies to you).
-      Use a negative number in "Other gains" for losses you already took this year. The loss limit is $3,000 for most filers, $1,500 if married filing separately.
-      Leave the sale date empty to use today.
-    </p>
-  </section>
-
-  <!-- Filters -->
-  <section class="card">
-    <div class="row" style="align-items:center">
-      <div>
-        <div class="small-text muted" style="margin-bottom:4px">Accounts</div>
-        <div id="accountChips" class="chips"></div>
-      </div>
-      <label class="field">Ticker
-        <select id="symbolFilter"></select>
-      </label>
-      <label class="field">Search
-        <input type="text" id="searchBox" placeholder="symbol or name">
-      </label>
-      <label class="field" style="flex-direction:row;align-items:center;gap:6px;color:var(--text)">
-        <input type="checkbox" id="combineToggle"> Combine same ticker across accounts
-      </label>
-    </div>
-  </section>
-
-  <div id="summaryCards" class="cards"></div>
-
-  <div class="tabs" id="tabs">
-    <div class="tab" data-tab="positions">Positions</div>
-    <div class="tab" data-tab="sell">Sell plan <span id="sellCount"></span></div>
-    <div class="tab" data-tab="targets">Target prices</div>
-    <div class="tab" data-tab="help">Help</div>
-  </div>
-  <section class="card tabpanel" id="tabPanel"></section>
-</main>
-
-<div id="toasts"></div>
+<input type="file" id="fileInput" accept=".csv,.txt,.tsv,text/csv,text/plain" multiple class="hidden">
+<input type="file" id="backupInput" accept=".json,application/json" class="hidden">
+<div id="toasts" aria-live="polite"></div>
 <div id="modalRoot"></div>
 
 <script>
 'use strict';
 
 /* ==========================================================================
-   1. Constants and storage
+   1. Constants, storage, demo switch
    ========================================================================== */
 
-/** localStorage key. Bump the suffix if the saved format ever changes. */
+/** Demo mode: dashboard.html?demo. Made-up data, nothing saved. */
+const DEMO = new URLSearchParams(location.search).has('demo');
+
+/** localStorage keys. Real data and the theme choice are stored separately. */
 const STORAGE_KEY = 'investmentDashboard.v1';
+const THEME_KEY = 'investmentDashboard.theme';
 
 /** Column name variants, matched case-insensitively. A Schwab header such as
  *  "Qty (Quantity)" is checked as the whole text, the part before "(" and the
@@ -244,7 +428,7 @@ const FIELD_LABELS = {
 };
 
 /** Name hints for retirement accounts, where selling triggers no capital gains tax.
- *  This is only a first guess; every account has a switch to change it. */
+ *  Only a first guess; every account has a switch to change it. */
 const TAX_ADVANTAGED_HINT = /(pcra|\bira\b|roth|401|403|457|\bhsa\b|retire|\bsep\b|simple ira|pension|529)/i;
 
 function defaultDb() {
@@ -256,12 +440,12 @@ function defaultDb() {
     targets: {},    // symbol -> target price
     sells: {},      // lot id -> quantity to sell
     settings: { gainPct: 20, lossPct: 10, stRate: '', ltRate: '', saleDate: '', otherST: '', otherLT: '', lossLimit: 3000, fractional: false, combine: false },
-    ui: { accounts: [], symbol: '', search: '', tab: 'positions', sortKey: 'mktVal', sortDir: -1, expanded: {} },
+    ui: { accounts: [], query: '', tab: 'positions', sortKey: 'mktVal', sortDir: -1, expanded: {}, columns: null, toolMode: 'ticker' },
   };
 }
 
 let storageOk = true;
-let db = loadDb();
+let db = defaultDb();   // replaced at start-up (section 10)
 
 function loadDb() {
   try {
@@ -276,25 +460,25 @@ function loadDb() {
 /** Fill in any keys that an older saved copy is missing. */
 function withDefaults(o) {
   const d = defaultDb();
-  return {
-    ...d, ...o,
-    settings: { ...d.settings, ...(o.settings || {}) },
-    ui: { ...d.ui, ...(o.ui || {}), expanded: (o.ui && o.ui.expanded) || {} },
-  };
+  const ui = { ...d.ui, ...(o.ui || {}), expanded: (o.ui && o.ui.expanded) || {} };
+  if (ui.tab === 'help') ui.tab = 'positions';
+  return { ...d, ...o, settings: { ...d.settings, ...(o.settings || {}) }, ui };
 }
 
+/** Save to the browser. Demo mode never saves. */
 function saveDb() {
+  if (DEMO) return;
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(db));
     storageOk = true;
   } catch (e) {
+    if (storageOk) toast('This browser is not letting the page save. Use "Save backup" before closing.', true);
     storageOk = false;
   }
-  document.getElementById('storageWarning').classList.toggle('hidden', storageOk);
 }
 
 /* ==========================================================================
-   2. Small helpers: numbers, dates, formatting, escaping
+   2. Helpers: numbers, dates, formatting, escaping
    ========================================================================== */
 
 /** Parse Schwab-style numbers: "$1,363.93", "-$551.13", "20.85%", "(12.50)", "--". Returns null if not a number. */
@@ -313,10 +497,7 @@ function num(v) {
 }
 
 /** Number typed into a settings box, or a fallback when empty. */
-function settingNum(v, fallback) {
-  const n = num(v);
-  return n === null ? fallback : n;
-}
+function settingNum(v, fallback) { const n = num(v); return n === null ? fallback : n; }
 
 /** Text cell with Schwab's "--" placeholders removed. */
 function cleanText(v) {
@@ -374,15 +555,16 @@ function esc(s) {
 }
 
 const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
-function fmtMoney(n) { return (n === null || n === undefined || !isFinite(n)) ? '--' : usd.format(n); }
-function fmtSignedMoney(n) { return (n === null || n === undefined || !isFinite(n)) ? '--' : (n > 0 ? '+' : '') + usd.format(n); }
-function fmtPct(n) { return (n === null || n === undefined || !isFinite(n)) ? '--' : (n > 0 ? '+' : '') + n.toFixed(2) + '%'; }
-function fmtQty(n) { return (n === null || n === undefined || !isFinite(n)) ? '--' : n.toLocaleString('en-US', { maximumFractionDigits: 4 }); }
-function fmtSignedPrice(n) { return (n === null || n === undefined || !isFinite(n)) ? '--' : (n > 0 ? '+' : (n < 0 ? '-' : '')) + fmtPrice(Math.abs(n)); }
-function plural(n, word) { return `${n} ${word}${n === 1 ? '' : 's'}`; }
-function fmtPrice(n) { return (n === null || n === undefined || !isFinite(n)) ? '--' : '$' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 }); }
-function signClass(n) { return (n > 0 ? 'pos' : (n < 0 ? 'neg' : '')); }
+const ok = n => n !== null && n !== undefined && isFinite(n);
+function fmtMoney(n) { return ok(n) ? usd.format(n) : '--'; }
+function fmtSignedMoney(n) { return ok(n) ? (n > 0 ? '+' : '') + usd.format(n) : '--'; }
+function fmtPct(n) { return ok(n) ? (n > 0 ? '+' : '') + n.toFixed(2) + '%' : '--'; }
+function fmtQty(n) { return ok(n) ? n.toLocaleString('en-US', { maximumFractionDigits: 4 }) : '--'; }
+function fmtPrice(n) { return ok(n) ? '$' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 }) : '--'; }
+function fmtSignedPrice(n) { return ok(n) ? (n > 0 ? '+' : (n < 0 ? '-' : '')) + fmtPrice(Math.abs(n)) : '--'; }
+function signClass(n) { return n > 0 ? 'pos' : (n < 0 ? 'neg' : ''); }
 function fmtDate(iso) { if (!iso) return ''; const [y, m, d] = iso.split('-'); return `${m}/${d}/${y}`; }
+function plural(n, word) { return `${n} ${word}${n === 1 ? '' : 's'}`; }
 
 /** Round share counts. Whole shares unless fractional is allowed (then 3 decimals). */
 function roundDown(q) { return db.settings.fractional ? Math.floor(q * 1000 + 1e-9) / 1000 : Math.floor(q + 1e-9); }
@@ -390,13 +572,34 @@ function roundUp(q) { return db.settings.fractional ? Math.ceil(q * 1000 - 1e-9)
 
 function pkey(account, symbol) { return account + '||' + symbol; }
 
+/** Small pop-up message. Max 3 on screen at once. */
 function toast(msg, isError) {
+  const box = document.getElementById('toasts');
+  while (box.children.length >= 3) box.firstChild.remove();
   const el = document.createElement('div');
   el.className = 'toast' + (isError ? ' error' : '');
   el.textContent = msg;
-  document.getElementById('toasts').appendChild(el);
+  box.appendChild(el);
   setTimeout(() => el.remove(), isError ? 9000 : 5000);
 }
+
+/** Inline icons (no external files). */
+const ICON = {
+  chev: '<svg class="i chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>',
+  x: '<svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+  search: '<svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>',
+  sun: '<svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>',
+  moon: '<svg class="i" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>',
+  sliders: '<svg class="i" viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>',
+  save: '<svg class="i" viewBox="0 0 24 24"><path d="M12 4v12"/><path d="M7 11l5 5 5-5"/><path d="M5 20h14"/></svg>',
+  open: '<svg class="i" viewBox="0 0 24 24"><path d="M12 20V8"/><path d="M7 13l5-5 5 5"/><path d="M5 4h14"/></svg>',
+  help: '<svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14"/><path d="M12 17.5h0"/></svg>',
+  trash: '<svg class="i" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>',
+  plus: '<svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
+  reset: '<svg class="i" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 3-6.2"/><path d="M4 4v5h5"/></svg>',
+  exit: '<svg class="i" viewBox="0 0 24 24"><path d="M14 4h6v16h-6"/><path d="M10 8l-4 4 4 4"/><path d="M6 12h10"/></svg>',
+  warn: '<svg class="i" viewBox="0 0 24 24"><path d="M12 3l10 18H2z"/><path d="M12 10v4M12 17.5h0"/></svg>',
+};
 
 /* ==========================================================================
    3. CSV reading
@@ -516,7 +719,6 @@ function analyzeFile(text, fileName) {
    ========================================================================== */
 
 function guessTaxable(name) { return !TAX_ADVANTAGED_HINT.test(name); }
-
 function fileBaseName(fileName) { return String(fileName || 'Account').replace(/\.[^.]+$/, ''); }
 
 /** Turn a positions section into an account. Replaces that account's earlier positions. */
@@ -722,25 +924,26 @@ async function importLotsSection(sec, analysis) {
   return applyMappingAnswer(answer, analysis);
 }
 
-/** One message per file after import. */
-function reportImport(r, fileName) {
-  if (!r) return;
-  if (r.count !== undefined) { toast(`Loaded ${plural(r.count, 'position')} for "${r.name}"${r.lots ? ` with ${plural(r.lots, 'dated lot')}` : ''}.`); return; }
-  let msg = `Loaded ${plural(r.lotsImported, 'lot')} from ${fileName}.`;
-  if (r.skipped) msg += ` ${r.skipped} skipped (no matching account or ticker).`;
-  if (r.notHeld) msg += ` ${r.notHeld} are for tickers not in that account's positions, so they won't show.`;
-  toast(msg, r.lotsImported === 0);
+/** One line of text describing what a file import did (or null). */
+function describeImport(r, fileName) {
+  if (!r) return null;
+  if (r.count !== undefined) return `${r.name}: ${plural(r.count, 'position')}${r.lots ? `, ${plural(r.lots, 'dated lot')}` : ''}`;
+  let msg = `${fileName}: ${plural(r.lotsImported, 'lot')}`;
+  if (r.skipped) msg += ` (${r.skipped} skipped, no matching account or ticker)`;
+  if (r.notHeld) msg += ` (${r.notHeld} for tickers not held in that account)`;
+  return msg;
 }
 
-/** Read every chosen file. Positions are imported before lots so lots can find their account. */
+/** Read every chosen file. Positions are imported before lots so lots can find their account.
+ *  Shows one summary message for the whole upload. */
 async function importFiles(fileList) {
   const files = [...fileList];
   if (!files.length) return;
   const analyses = [];
+  const lines = [];
   for (const f of files) {
     try {
-      const text = await f.text();
-      analyses.push(analyzeFile(text, f.name));
+      analyses.push(analyzeFile(await f.text(), f.name));
     } catch (e) {
       toast(`Could not read ${f.name}: ${e.message}`, true);
     }
@@ -750,7 +953,7 @@ async function importFiles(fileList) {
   for (const a of analyses) {
     for (const sec of a.sections) {
       if (sec.type === 'positions' || (sec.type === 'lots' && sec.isPositionsExport && sec.map.symbol !== undefined)) {
-        reportImport(importPositionsSection(sec, a.fileName), a.fileName);
+        lines.push(describeImport(importPositionsSection(sec, a.fileName), a.fileName));
         sec.done = true;
       }
     }
@@ -759,18 +962,20 @@ async function importFiles(fileList) {
   for (const a of analyses) {
     if (a.sections.length === 0) {
       const answer = await openMappingModal(a, null, { askAccount: true, askSymbol: true });
-      reportImport(applyMappingAnswer(answer, a), a.fileName);
+      lines.push(describeImport(applyMappingAnswer(answer, a), a.fileName));
       continue;
     }
     for (const sec of a.sections) {
       if (sec.done) continue;
-      reportImport(await importLotsSection(sec, a), a.fileName);
+      lines.push(describeImport(await importLotsSection(sec, a), a.fileName));
     }
   }
 
   pruneSells();
   saveDb();
-  renderAll();
+  const done = lines.filter(Boolean);
+  if (done.length) toast('Loaded\n' + done.map(l => '• ' + l).join('\n'));
+  renderView();
 }
 
 /* ==========================================================================
@@ -802,40 +1007,40 @@ function openMappingModal(analysis, sec, opts) {
       const preview = rows.slice(0, 12);
       const colOpts = (field) => `<option value="">(none)</option>` + header.map((h, i) => `<option value="${i}" ${map[field] === i ? 'selected' : ''}>${esc(h || 'Column ' + (i + 1))}</option>`).join('');
       root.innerHTML = `
-        <div class="modal-bg"><div class="modal">
-          <h2>Help me read "${esc(analysis.fileName)}"</h2>
-          <p class="muted">I couldn't match every column on my own. Pick what each column means. Nothing here is sent anywhere.</p>
-          <div class="table-wrap" style="max-height:240px;overflow:auto;border:1px solid var(--line);border-radius:8px">
-            <table>${preview.map((r, i) => `<tr style="${i === headerRow ? 'background:#e8eefb;font-weight:600' : ''}"><td class="muted">${i + 1}</td>${r.map(c => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</table>
+        <div class="modal-bg"><div class="modal" role="dialog" aria-modal="true">
+          <div class="modal-head"><h2>Help me read "${esc(analysis.fileName)}"</h2></div>
+          <div class="modal-body stack">
+            <p class="muted">I couldn't match every column on my own. Pick what each column means. Nothing here is sent anywhere.</p>
+            <div class="preview"><table>${preview.map((r, i) => `<tr class="${i === headerRow ? 'hdr' : ''}"><td class="muted">${i + 1}</td>${r.map(c => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</table></div>
+            <div class="grid-form">
+              <label class="field">Row with the column names
+                <select id="mHeaderRow">${preview.map((r, i) => `<option value="${i}" ${i === headerRow ? 'selected' : ''}>Row ${i + 1}: ${esc(r.filter(Boolean).slice(0, 4).join(' | ').slice(0, 60))}</option>`).join('')}</select>
+              </label>
+              <label class="field">What is in this file?
+                <select id="mType">
+                  <option value="lots" ${type === 'lots' ? 'selected' : ''}>Lots (purchase dates)</option>
+                  <option value="positions" ${type === 'positions' ? 'selected' : ''}>Positions</option>
+                </select>
+              </label>
+              ${opts.askAccount ? `<label class="field">Which account is this?
+                <select id="mAccount">
+                  ${type === 'positions' ? `<option value="">New account (type a name)</option>` : `<option value="">Work it out from the ticker</option>`}
+                  ${accounts.map(a => `<option ${a === (opts.defaultAccount || '') ? 'selected' : ''}>${esc(a)}</option>`).join('')}
+                </select></label>` : ''}
+              ${opts.askAccount && type === 'positions' ? `<label class="field">New account name <input type="text" id="mNewAccount" value="${esc(fileBaseName(analysis.fileName))}"></label>` : ''}
+              ${opts.askSymbol && type === 'lots' ? `<label class="field">Ticker for these lots <span class="field-hint">only if the file has no Symbol column</span>
+                <input type="text" id="mSymbol" list="mSymbols" value="${esc(opts.defaultSymbol || '')}">
+                <datalist id="mSymbols">${heldSymbols().map(s => `<option value="${esc(s)}">`).join('')}</datalist></label>` : ''}
+            </div>
+            <h3>Columns</h3>
+            <div class="grid-form">
+              ${neededFields().map(f => `<label class="field">${esc(FIELD_LABELS[f])}<select data-map="${f}">${colOpts(f)}</select></label>`).join('')}
+            </div>
+            <p class="muted small">Lots need at least: Open date, Quantity, and Cost basis or Cost per share. Positions need Symbol and Quantity.</p>
           </div>
-          <div class="grid2" style="margin-top:12px">
-            <label class="field">Row with the column names
-              <select id="mHeaderRow">${preview.map((r, i) => `<option value="${i}" ${i === headerRow ? 'selected' : ''}>Row ${i + 1}: ${esc(r.filter(Boolean).slice(0, 4).join(' | ').slice(0, 60))}</option>`).join('')}</select>
-            </label>
-            <label class="field">What is in this file?
-              <select id="mType">
-                <option value="lots" ${type === 'lots' ? 'selected' : ''}>Lots (purchase dates)</option>
-                <option value="positions" ${type === 'positions' ? 'selected' : ''}>Positions</option>
-              </select>
-            </label>
-            ${opts.askAccount ? `<label class="field">Which account is this?
-              <select id="mAccount">
-                ${type === 'positions' ? `<option value="">New account (type a name below)</option>` : `<option value="">Work it out from the ticker</option>`}
-                ${accounts.map(a => `<option ${a === (opts.defaultAccount || '') ? 'selected' : ''}>${esc(a)}</option>`).join('')}
-              </select></label>` : ''}
-            ${opts.askAccount && type === 'positions' ? `<label class="field">New account name <input type="text" id="mNewAccount" value="${esc(fileBaseName(analysis.fileName))}"></label>` : ''}
-            ${opts.askSymbol && type === 'lots' ? `<label class="field">Ticker for these lots (if the file has no Symbol column)
-              <input type="text" id="mSymbol" list="mSymbols" value="${esc(opts.defaultSymbol || '')}">
-              <datalist id="mSymbols">${heldSymbols().map(s => `<option value="${esc(s)}">`).join('')}</datalist></label>` : ''}
-          </div>
-          <h3>Columns</h3>
-          <div class="grid2">
-            ${neededFields().map(f => `<label class="field">${esc(FIELD_LABELS[f])}<select data-map="${f}">${colOpts(f)}</select></label>`).join('')}
-          </div>
-          <p class="muted small-text">Lots need at least: Open date, Quantity, and Cost basis or Cost per share. Positions need Symbol and Quantity.</p>
-          <div class="row" style="justify-content:flex-end;margin-top:12px">
-            <button id="mSkip">Skip this file</button>
-            <button class="primary" id="mOk">Import</button>
+          <div class="modal-foot">
+            <button class="btn" id="mSkip">Skip this file</button>
+            <button class="btn primary" id="mOk">Import</button>
           </div>
         </div></div>`;
 
@@ -881,7 +1086,7 @@ function openMappingModal(analysis, sec, opts) {
 }
 
 /* ==========================================================================
-   6. Lots, sell list and tax math
+   6. Lots, sell plan and tax math
    ========================================================================== */
 
 /** Value of one share (or contract) using the CSV's market value, so options work too. */
@@ -909,11 +1114,11 @@ function lotsForPosition(account, pos) {
 
   const build = (l, extra) => {
     const costBasis = l.costBasis;
-    const value = (uv === null || uv === undefined) ? null : l.qty * uv;
-    const gain = (value !== null && costBasis !== null && costBasis !== undefined) ? value - costBasis : null;
+    const value = ok(uv) ? l.qty * uv : null;
+    const gain = (value !== null && ok(costBasis)) ? value - costBasis : null;
     return {
       ...l, ...extra, key, account, symbol: pos.symbol, description: pos.description,
-      unitValue: uv, costPerShare: (costBasis !== null && costBasis !== undefined && l.qty) ? costBasis / l.qty : null,
+      unitValue: ok(uv) ? uv : null, costPerShare: (ok(costBasis) && l.qty) ? costBasis / l.qty : null,
       value, gain, gainPct: (gain !== null && costBasis) ? gain / Math.abs(costBasis) * 100 : null,
       term: lotTerm(l.openDate, l.term), taxable: db.accounts[account].taxable,
       reinvest: pos.reinvest,
@@ -923,7 +1128,7 @@ function lotsForPosition(account, pos) {
   for (const l of (db.lots[key] || [])) {
     out.push(build(l, { isRest: false }));
     usedQty += l.qty;
-    if (l.costBasis === null || l.costBasis === undefined) costKnown = false; else usedCost += l.costBasis;
+    if (!ok(l.costBasis)) costKnown = false; else usedCost += l.costBasis;
   }
   const restQty = (pos.qty || 0) - usedQty;
   if (restQty > 1e-6) {
@@ -974,7 +1179,6 @@ function saleOf(lot, qty) {
 /**
  * Capital gains netting (IRS order): short-term gains and losses net together,
  * long-term net together, then a net loss in one offsets a net gain in the other.
- * A net loss offsets ordinary income up to the yearly limit; the rest carries forward.
  */
 function netCapitalGains(st, lt) {
   if (st > 0 && lt < 0) { const c = st + lt; if (c >= 0) { st = c; lt = 0; } else { lt = c; st = 0; } }
@@ -982,6 +1186,8 @@ function netCapitalGains(st, lt) {
   return { st, lt };
 }
 
+/** Tax on a year's short-term and long-term totals. A net loss offsets ordinary
+ *  income up to the yearly limit (saving roughly the short-term rate); the rest carries forward. */
 function taxOn(stRaw, ltRaw) {
   const stRate = settingNum(db.settings.stRate, null);
   const ltRate = settingNum(db.settings.ltRate, null);
@@ -1015,38 +1221,42 @@ function summarizeSales(items) {
   return s;
 }
 
-/** Plain-language wash sale checks for loss sales in taxable accounts. */
+/**
+ * Wash sale checks for loss sales in taxable accounts.
+ * Returns { notes: [specific warnings], avoid: [symbols not to buy for 30 days] }.
+ */
 function washSaleWarnings(items, idx) {
   idx = idx || allLotsIndex();
   const sd = saleDate();
   const from = addDays(sd, -30);
-  const out = [];
+  const notes = [];
+  const avoid = [];
   const lotsBySymbol = {};
   for (const l of Object.values(idx)) (lotsBySymbol[l.symbol] = lotsBySymbol[l.symbol] || []).push(l);
   const seenSymbols = new Set();
+  const inList = new Set(items.map(x => x.lot.id));
 
   for (const it of items) {
     if (!it.lot.taxable || it.gain === null || it.gain >= 0) continue;
     const sym = it.lot.symbol;
     const recent = (lotsBySymbol[sym] || []).filter(l => l.id !== it.lot.id && l.openDate && l.openDate >= from && l.openDate <= sd);
-    const inList = new Set(items.map(x => x.lot.id));
     for (const r of recent) {
-      out.push(`${sym}: selling the ${it.lot.openDate ? fmtDate(it.lot.openDate) : 'undated'} lot in "${it.lot.account}" at a loss, but ${fmtQty(r.qty)} shares were bought on ${fmtDate(r.openDate)} in "${r.account}" (within 30 days). That loss may be disallowed as a wash sale.` +
+      notes.push(`${sym}: the ${it.lot.openDate ? fmtDate(it.lot.openDate) : 'undated'} lot in ${it.lot.account} is sold at a loss, but ${fmtQty(r.qty)} shares were bought on ${fmtDate(r.openDate)} in ${r.account} (within 30 days). The loss may be disallowed.` +
         (inList.has(r.id) ? ' Those shares are also in this list, which can reduce the effect, but it can still count as a wash sale.' : ''));
     }
     if (it.lot.washSale && !/^(no|n|false|0)$/i.test(it.lot.washSale)) {
-      out.push(`${sym}: Schwab marks the ${fmtDate(it.lot.openDate)} lot in "${it.lot.account}" as a wash sale lot (${it.lot.washSale}).`);
+      notes.push(`${sym}: Schwab marks the ${fmtDate(it.lot.openDate)} lot in ${it.lot.account} as a wash sale lot (${it.lot.washSale}).`);
     }
     if (!seenSymbols.has(sym)) {
       seenSymbols.add(sym);
+      avoid.push(sym);
       const drip = Object.values(db.accounts).filter(a => a.positions.some(p => p.symbol === sym && /^y/i.test(p.reinvest || ''))).map(a => a.name);
-      if (drip.length) out.push(`${sym}: dividend reinvestment is on in ${drip.map(n => `"${n}"`).join(', ')}. A reinvested dividend within 30 days before or after the sale can trigger a wash sale.`);
+      if (drip.length) notes.push(`${sym}: dividend reinvestment is on in ${drip.join(', ')}. A reinvested dividend within 30 days before or after the sale can trigger a wash sale.`);
       const undated = (lotsBySymbol[sym] || []).filter(l => !l.openDate && l.id !== it.lot.id);
-      if (undated.length) out.push(`${sym}: some shares have no purchase date, so I can't check them for recent buys.`);
-      out.push(`${sym}: don't buy ${sym} (or something substantially identical) in any account, including retirement accounts, for 30 days after selling at a loss.`);
+      if (undated.length) notes.push(`${sym}: some shares have no purchase date, so recent buys can't be checked.`);
     }
   }
-  return out;
+  return { notes, avoid };
 }
 
 /**
@@ -1071,7 +1281,7 @@ function planZeroNetForTicker(symbol, accountScope, idx) {
     else { const q = roundDown(budget / g); if (q > 0) { plan.push(saleOf(l, q)); budget -= g * q; } break; }
   }
   let message = '';
-  if (!lots.some(l => perShare(l) < 0)) message = `None of your ${symbol} lots are at a loss, so any sale creates a gain. Break-even lots (if any) are listed.`;
+  if (!lots.some(l => perShare(l) < 0)) message = `None of your ${symbol} lots are at a loss, so any sale creates a gain.`;
   return { plan, message };
 }
 
@@ -1088,7 +1298,7 @@ function planOffset(idx) {
   const oST = settingNum(db.settings.otherST, 0), oLT = settingNum(db.settings.otherLT, 0);
   const net = netCapitalGains(oST + s.stGain, oLT + s.ltGain);
   let remaining = Math.max(net.st, 0) + Math.max(net.lt, 0);
-  if (remaining <= 0.005) return { plan: [], message: 'Your planned sales (plus other gains you entered) already net to zero or a loss in taxable accounts. Nothing to offset.' };
+  if (remaining <= 0.005) return { plan: [], message: 'Your sell plan (plus other gains you entered) already nets to zero or a loss in taxable accounts. Nothing to offset.' };
 
   const candidates = [];
   for (const l of Object.values(idx)) {
@@ -1111,11 +1321,12 @@ function planOffset(idx) {
   }
   let message = '';
   if (remaining > 0.005) message = `Not enough losing lots to cover everything. About ${fmtMoney(remaining)} of net gain is left.`;
+  else if (!plan.length) message = 'No losing lots found in taxable accounts.';
   return { plan, message };
 }
 
 /* ==========================================================================
-   7. Filtering and row building
+   7. Filtering and table rows
    ========================================================================== */
 
 function selectedAccountNames() {
@@ -1124,14 +1335,21 @@ function selectedAccountNames() {
   return sel.length ? sel : all;
 }
 
-/** Positions after the account, ticker and search filters. */
+/** Search box: an exact ticker shows only that ticker; anything else matches symbol or name. */
+function matchesQuery(p) {
+  const q = norm(db.ui.query);
+  if (!q) return true;
+  const exact = heldSymbols().some(s => s.toLowerCase() === q);
+  if (exact) return p.symbol.toLowerCase() === q;
+  return norm(p.symbol).includes(q) || norm(p.description).includes(q);
+}
+
+/** Positions after the account and search filters. */
 function filteredPositions() {
   const out = [];
-  const q = norm(db.ui.search);
   for (const name of selectedAccountNames()) {
     for (const p of db.accounts[name].positions) {
-      if (db.ui.symbol && p.symbol !== db.ui.symbol) continue;
-      if (q && !norm(p.symbol).includes(q) && !norm(p.description).includes(q)) continue;
+      if (!matchesQuery(p)) continue;
       out.push({ account: name, pos: p });
     }
   }
@@ -1179,7 +1397,7 @@ function buildRows() {
   const k = db.ui.sortKey, dir = db.ui.sortDir;
   rows.sort((a, b) => {
     const x = a[k], y = b[k];
-    if (typeof x === 'number' || typeof y === 'number') return ((x === null || x === undefined ? -Infinity : x) - (y === null || y === undefined ? -Infinity : y)) * dir;
+    if (typeof x === 'number' || typeof y === 'number') return ((ok(x) ? x : -Infinity) - (ok(y) ? y : -Infinity)) * dir;
     return String(x || '').localeCompare(String(y || '')) * dir;
   });
   return rows;
@@ -1193,7 +1411,7 @@ function multiplier(p) {
 }
 
 function highlightClass(gainPct) {
-  if (gainPct === null || gainPct === undefined) return '';
+  if (!ok(gainPct)) return '';
   const g = settingNum(db.settings.gainPct, null);
   const l = settingNum(db.settings.lossPct, null);
   if (g !== null && gainPct >= g) return 'hl-gain';
@@ -1203,373 +1421,553 @@ function highlightClass(gainPct) {
 
 /* ==========================================================================
    8. Rendering
+   --------------------------------------------------------------------------
+   Each view has a "skeleton" (built once when the tab opens, holds the input
+   boxes) and "regions" (redrawn after every change). Redrawing only regions
+   keeps the cursor in a box while you type.
    ========================================================================== */
 
-function renderAll() {
-  renderSettingsInputs();
-  renderData();
+/** Build the whole current view, then fill its regions. */
+function renderView() {
+  const view = document.getElementById('view');
+  const hasData = Object.keys(db.accounts).length > 0;
+  if (!hasData && db.ui.tab !== 'accounts') view.innerHTML = renderWelcome();
+  else if (db.ui.tab === 'sell') view.innerHTML = sellSkeleton();
+  else if (db.ui.tab === 'targets') view.innerHTML = `<div id="targetsRegion"></div>`;
+  else if (db.ui.tab === 'accounts') view.innerHTML = `<div id="accountsRegion"></div>`;
+  else view.innerHTML = positionsSkeleton();
+  refresh();
 }
 
-/** Everything that depends on data (called after any change). */
-function renderData() {
-  renderAccounts();
-  renderFilters();
-  renderSummary();
-  renderTabs();
+/** Redraw everything that depends on data, without rebuilding input boxes. */
+function refresh() {
+  renderChrome();
+  const has = id => document.getElementById(id);
+  if (has('posRegion')) { renderChips(); renderKpis(); renderPositionsTable(); }
+  if (has('sellRegion')) { renderSellList(); renderSellSummary(); renderToolControls(); renderToolResult(); }
+  if (has('targetsRegion')) renderTargets();
+  if (has('accountsRegion')) renderAccounts();
 }
 
-function renderSettingsInputs() {
-  const s = db.settings;
-  const set = (id, v) => { const el = document.getElementById(id); if (document.activeElement !== el) el.value = v === null || v === undefined ? '' : v; };
-  set('setGain', s.gainPct); set('setLoss', s.lossPct); set('setST', s.stRate); set('setLT', s.ltRate);
-  set('setSaleDate', s.saleDate); set('setOtherST', s.otherST); set('setOtherLT', s.otherLT); set('setLossLimit', s.lossLimit);
-  document.getElementById('setFractional').checked = !!s.fractional;
-  document.getElementById('combineToggle').checked = !!s.combine;
-  const sb = document.getElementById('searchBox');
-  if (document.activeElement !== sb) sb.value = db.ui.search || '';
-}
-
-function renderAccounts() {
-  const el = document.getElementById('accountsPanel');
-  const accts = Object.values(db.accounts);
-  if (!accts.length) { el.innerHTML = ''; return; }
-  el.innerHTML = `
-    <h3>Loaded accounts</h3>
-    <div class="table-wrap"><table>
-      <tr><th class="nosort">Account</th><th class="nosort">As of</th><th class="nosort num">Positions</th><th class="nosort num">Market value</th><th class="nosort num">Cash</th><th class="nosort">Taxes on sales</th><th class="nosort">File</th><th class="nosort"></th></tr>
-      ${accts.map(a => {
-        const mv = a.positions.reduce((t, p) => t + (p.mktVal || 0), 0);
-        return `<tr>
-          <td><b>${esc(a.name)}</b></td>
-          <td>${esc(a.asOf || '')}</td>
-          <td class="num">${a.positions.length}</td>
-          <td class="num">${fmtMoney(mv)}</td>
-          <td class="num">${fmtMoney(a.cash)}</td>
-          <td><select data-action="set-taxable" data-account="${esc(a.name)}">
-              <option value="1" ${a.taxable ? 'selected' : ''}>Taxable account</option>
-              <option value="0" ${!a.taxable ? 'selected' : ''}>Retirement / tax-advantaged (no tax)</option>
-            </select></td>
-          <td class="muted small-text">${esc(a.file || '')}</td>
-          <td><button class="small danger" data-action="remove-account" data-account="${esc(a.name)}">Remove</button></td>
-        </tr>`;
-      }).join('')}
-    </table></div>
-    <p class="muted small-text" style="margin:6px 0 0">Accounts with "PCRA", "IRA", "401k" and similar in the name start as tax-advantaged. Change it if that's wrong. Uploading a newer file for the same account replaces its positions.</p>`;
-}
-
-function renderFilters() {
-  const chips = document.getElementById('accountChips');
-  const names = Object.keys(db.accounts);
-  const sel = new Set(db.ui.accounts.filter(n => db.accounts[n]));
-  chips.innerHTML = `<span class="chip ${sel.size === 0 ? 'on' : ''}" data-action="acct-all">All accounts</span>` +
-    names.map(n => `<span class="chip ${sel.has(n) ? 'on' : ''}" data-action="acct-toggle" data-account="${esc(n)}">${esc(n)}</span>`).join('');
-
-  const symSel = document.getElementById('symbolFilter');
-  const syms = new Set();
-  for (const n of selectedAccountNames()) for (const p of db.accounts[n].positions) syms.add(p.symbol);
-  if (db.ui.symbol && !syms.has(db.ui.symbol)) syms.add(db.ui.symbol);
-  symSel.innerHTML = `<option value="">All tickers</option>` + [...syms].sort().map(s => `<option value="${esc(s)}" ${s === db.ui.symbol ? 'selected' : ''}>${esc(s)}</option>`).join('');
-}
-
-function renderSummary() {
-  const el = document.getElementById('summaryCards');
-  const items = filteredPositions();
-  if (!Object.keys(db.accounts).length) { el.innerHTML = ''; return; }
-  let mv = 0, cost = 0, gain = 0, day = 0, costKnownMv = 0;
-  for (const { pos } of items) {
-    mv += pos.mktVal || 0; day += pos.dayChg || 0;
-    if (pos.costBasis !== null) { cost += pos.costBasis; costKnownMv += pos.mktVal || 0; gain += (pos.gain !== null ? pos.gain : (pos.mktVal || 0) - pos.costBasis); }
-  }
-  const showCash = !db.ui.symbol && !db.ui.search;
-  const cash = showCash ? selectedAccountNames().reduce((t, n) => t + (db.accounts[n].cash || 0), 0) : 0;
-  const stat = (label, value, cls) => `<div class="stat"><div class="label">${label}</div><div class="value ${cls || ''}">${value}</div></div>`;
-  el.innerHTML =
-    stat('Market value (positions)', fmtMoney(mv)) +
-    (showCash ? stat('Cash', fmtMoney(cash)) + stat('Total with cash', fmtMoney(mv + cash)) : '') +
-    stat('Cost basis', fmtMoney(cost)) +
-    stat('Gain / loss', `${fmtSignedMoney(gain)} <span class="small-text">(${fmtPct(cost ? gain / Math.abs(cost) * 100 : null)})</span>`, signClass(gain)) +
-    stat('Day change', `${fmtSignedMoney(day)} <span class="small-text">(${fmtPct((mv - day) ? day / (mv - day) * 100 : null)})</span>`, signClass(day)) +
-    stat('Positions shown', String(items.length));
-}
-
-function renderTabs() {
-  document.querySelectorAll('#tabs .tab').forEach(t => t.classList.toggle('on', t.dataset.tab === db.ui.tab));
+/** Top bar, tab badge, demo banner and menu. */
+function renderChrome() {
+  document.querySelectorAll('#nav .nav-item').forEach(b => b.classList.toggle('on', b.dataset.tab === db.ui.tab));
   const n = sellItems().length;
-  document.getElementById('sellCount').textContent = n ? `(${n})` : '';
-  const panel = document.getElementById('tabPanel');
-  if (db.ui.tab === 'sell') panel.innerHTML = renderSellTab();
-  else if (db.ui.tab === 'targets') panel.innerHTML = renderTargetsTab();
-  else if (db.ui.tab === 'help') panel.innerHTML = renderHelpTab();
-  else panel.innerHTML = renderPositionsTab();
-  const cb = panel.querySelectorAll('input[data-indeterminate="1"]');
-  cb.forEach(c => { c.indeterminate = true; });
+  const badge = document.getElementById('sellBadge');
+  badge.textContent = n;
+  badge.classList.toggle('hidden', !n);
+
+  const accts = Object.values(db.accounts);
+  const dates = [...new Set(accts.map(a => a.asOf).filter(Boolean))];
+  const asOf = document.getElementById('asOf');
+  asOf.textContent = dates.length === 1 ? `Prices as of ${dates[0]}` : (dates.length > 1 ? `Prices from ${dates.length} files` : '');
+  asOf.title = accts.map(a => `${a.name}: ${a.asOf || 'unknown'}`).join('\n');
+
+  document.getElementById('themeBtn').innerHTML = currentTheme() === 'dark' ? ICON.sun : ICON.moon;
+
+  document.getElementById('demoBanner').innerHTML = DEMO ? `<div class="demo-banner"><div class="inner">
+      <span><b>Demo.</b> Real tickers, made-up positions, prices and dates. Nothing you do here is saved.</span>
+      <button class="btn sm" data-action="reset-demo">${ICON.reset} Reset demo</button>
+    </div></div>` : '';
+
+  document.getElementById('moreMenuPanel').innerHTML = `
+    <button class="menu-item" data-action="save-backup">${ICON.save} Save backup</button>
+    <button class="menu-item" data-action="pick-backup">${ICON.open} Load backup</button>
+    <button class="menu-item" data-action="show-help">${ICON.help} Help</button>
+    ${DEMO ? `<div class="menu-sep"></div>
+      <button class="menu-item" data-action="reset-demo">${ICON.reset} Reset demo</button>
+      <button class="menu-item" data-action="exit-demo">${ICON.exit} Leave demo</button>` : `<div class="menu-sep"></div>
+      <button class="menu-item danger" data-action="clear-all">${ICON.trash} Clear all data</button>`}`;
 }
 
-/* ---- Positions tab ---- */
+/* ---------- Welcome (no data yet) ---------- */
 
-const COLUMNS = [
-  { key: 'symbol', label: 'Symbol', fmt: (r) => `<b>${esc(r.symbol)}</b>` },
-  { key: 'description', label: 'Description', fmt: r => esc(r.description) },
-  { key: 'account', label: 'Account', fmt: r => esc(r.account) },
-  { key: 'assetType', label: 'Asset type', fmt: r => esc(r.assetType) },
-  { key: 'qty', label: 'Qty', num: true, fmt: r => fmtQty(r.qty) },
-  { key: 'price', label: 'Price', num: true, fmt: r => fmtPrice(r.price) },
-  { key: 'priceChg', label: 'Price chng $', num: true, fmt: r => `<span class="${signClass(r.priceChg)}">${fmtSignedPrice(r.priceChg)}</span>` },
-  { key: 'priceChgPct', label: 'Price chng %', num: true, fmt: r => `<span class="${signClass(r.priceChgPct)}">${fmtPct(r.priceChgPct)}</span>` },
-  { key: 'dayChg', label: 'Day chng $', num: true, fmt: r => `<span class="${signClass(r.dayChg)}">${fmtSignedMoney(r.dayChg)}</span>` },
-  { key: 'dayChgPct', label: 'Day chng %', num: true, fmt: r => `<span class="${signClass(r.dayChgPct)}">${fmtPct(r.dayChgPct)}</span>` },
-  { key: 'mktVal', label: 'Mkt val', num: true, fmt: r => fmtMoney(r.mktVal) },
-  { key: 'costBasis', label: 'Cost basis', num: true, fmt: r => fmtMoney(r.costBasis) },
-  { key: 'gain', label: 'Gain $', num: true, fmt: r => `<span class="${signClass(r.gain)}">${fmtSignedMoney(r.gain)}</span>` },
-  { key: 'gainPct', label: 'Gain %', num: true, fmt: r => `<span class="${signClass(r.gainPct)}">${fmtPct(r.gainPct)}</span>` },
-  { key: 'pctAcct', label: '% of acct', num: true, fmt: r => r.pctAcct === null || r.pctAcct === undefined ? '--' : r.pctAcct.toFixed(2) + '%' },
-  { key: 'ratings', label: 'Ratings', fmt: r => esc(r.ratings) },
-  { key: 'reinvest', label: 'Reinvest?', fmt: r => esc(r.reinvest) },
-  { key: 'reinvestCG', label: 'Reinvest cap. gains?', fmt: r => esc(r.reinvestCG) },
-  { key: 'targetValue', label: 'Value at target', num: true, fmt: r => r.targetValue === null ? '' : fmtMoney(r.targetValue) },
+function renderWelcome() {
+  return `<div class="hero">
+    <h1>Your Schwab positions, in one place</h1>
+    <p class="lead">Drop in the CSV files you export from Schwab. Everything stays on this computer.</p>
+    <div class="drop" data-action="pick-files">
+      <div style="font-size:16px;font-weight:600;color:var(--text)">Drop CSV files here</div>
+      <div class="small" style="margin-top:4px">or click to choose them. One file or many, from any of your accounts.</div>
+    </div>
+    <div class="steps">
+      <div class="step"><b>1. Export positions</b>In Schwab, open Positions for an account and click Export.</div>
+      <div class="step"><b>2. Add lots (optional)</b>Export Unrealized Gain/Loss to get purchase dates for tax estimates.</div>
+      <div class="step"><b>3. Drop them here</b>Add more files any time. Newer files replace older ones.</div>
+    </div>
+    ${DEMO ? '' : `<p class="muted small" style="margin-top:20px">Want to look around first? <a href="?demo">Open the demo</a> (made-up numbers).</p>`}
+  </div>`;
+}
+
+/* ---------- Positions ---------- */
+
+/** Columns. `def` = shown by default; others can be turned on in Display. */
+const POS_COLUMNS = [
+  { key: 'account', label: 'Account', def: true, cell: r => `<span class="small">${esc(r.account)}</span>` },
+  { key: 'assetType', label: 'Asset type', cell: r => `<span class="small">${esc(r.assetType)}</span>` },
+  { key: 'qty', label: 'Qty', num: true, def: true, cell: r => fmtQty(r.qty) },
+  { key: 'price', label: 'Price', num: true, def: true, cell: r => fmtPrice(r.price) },
+  { key: 'priceChg', label: 'Price chng $', num: true, cell: r => `<span class="${signClass(r.priceChg)}">${fmtSignedPrice(r.priceChg)}</span>` },
+  { key: 'priceChgPct', label: 'Price chng %', num: true, cell: r => `<span class="${signClass(r.priceChgPct)}">${fmtPct(r.priceChgPct)}</span>` },
+  { key: 'dayChg', label: 'Day change', num: true, def: true, cell: r => `<div class="two"><span class="${signClass(r.dayChg)}">${fmtSignedMoney(r.dayChg)}</span><span class="sub ${signClass(r.dayChgPct)}">${fmtPct(r.dayChgPct)}</span></div>` },
+  { key: 'mktVal', label: 'Mkt value', num: true, def: true, cell: r => `<b>${fmtMoney(r.mktVal)}</b>` },
+  { key: 'costBasis', label: 'Cost basis', num: true, def: true, cell: r => fmtMoney(r.costBasis) },
+  { key: 'gain', label: 'Gain / loss', num: true, def: true, cell: r => `<div class="two"><span class="${signClass(r.gain)}">${fmtSignedMoney(r.gain)}</span><span class="sub ${signClass(r.gainPct)}">${fmtPct(r.gainPct)}</span></div>` },
+  { key: 'pctAcct', label: '% of acct', num: true, cell: r => ok(r.pctAcct) ? r.pctAcct.toFixed(2) + '%' : '--' },
+  { key: 'ratings', label: 'Ratings', cell: r => esc(r.ratings) },
+  { key: 'reinvest', label: 'Reinvest?', cell: r => esc(r.reinvest) },
+  { key: 'reinvestCG', label: 'Reinvest cap. gains?', cell: r => esc(r.reinvestCG) },
+  { key: 'targetValue', label: 'At target', num: true, def: true, cell: r => r.targetValue === null ? '<span class="muted">--</span>' : fmtMoney(r.targetValue) },
 ];
 
-function renderPositionsTab() {
-  if (!Object.keys(db.accounts).length) {
-    return `<p>No positions yet. Drop your Schwab CSV files in the box above.</p>
-            <p class="muted">In Schwab: open Positions for an account, then use the Export link (top right of the positions table) to download a CSV.</p>`;
+function enabledColumns() {
+  const chosen = db.ui.columns ? new Set(db.ui.columns) : new Set(POS_COLUMNS.filter(c => c.def).map(c => c.key));
+  return POS_COLUMNS.filter(c => chosen.has(c.key));
+}
+
+function positionsSkeleton() {
+  const s = db.settings;
+  const enabled = new Set(enabledColumns().map(c => c.key));
+  return `<div id="posRegion">
+    <div class="toolbar">
+      <div class="chips" id="chips" role="group" aria-label="Accounts"></div>
+      <div class="toolbar-right">
+        <div class="search">${ICON.search}
+          <input type="search" id="query" data-ui="query" list="symList" placeholder="Ticker or name" value="${esc(db.ui.query)}" aria-label="Search ticker or name" autocomplete="off">
+          <datalist id="symList"></datalist>
+        </div>
+        <label class="switch" title="Show one row per ticker across all selected accounts">
+          <input type="checkbox" data-action="combine" ${s.combine ? 'checked' : ''}><span class="track"></span><span>Combine</span>
+        </label>
+        <details class="menu" id="displayMenu">
+          <summary class="btn">${ICON.sliders}<span>Display</span></summary>
+          <div class="menu-panel wide">
+            <div class="menu-title">Highlight rows</div>
+            <div class="grid-form">
+              <label class="field">Gain at or above (%)<input type="number" step="any" min="0" data-setting="gainPct" value="${esc(s.gainPct)}" placeholder="off"></label>
+              <label class="field">Loss at or below (−%)<input type="number" step="any" min="0" data-setting="lossPct" value="${esc(s.lossPct)}" placeholder="off"></label>
+            </div>
+            <div class="menu-sep" style="margin:12px 0"></div>
+            <div class="menu-title">Columns</div>
+            <div class="check-list">
+              ${POS_COLUMNS.map(c => `<label><input type="checkbox" data-action="toggle-col" data-key="${c.key}" ${enabled.has(c.key) ? 'checked' : ''}> ${esc(c.label)}</label>`).join('')}
+            </div>
+            <div style="margin-top:10px"><button class="btn sm ghost" data-action="reset-cols">Reset columns</button></div>
+          </div>
+        </details>
+      </div>
+    </div>
+    <div class="kpis" id="kpis"></div>
+    <section class="card">
+      <div class="card-head">
+        <h2 id="posTitle">Positions</h2>
+        <div class="row small muted" id="posLegend"></div>
+      </div>
+      <div id="posTable"></div>
+    </section>
+  </div>`;
+}
+
+function renderChips() {
+  const names = Object.keys(db.accounts);
+  const sel = new Set(db.ui.accounts.filter(n => db.accounts[n]));
+  document.getElementById('chips').innerHTML =
+    `<button class="chip ${sel.size === 0 ? 'on' : ''}" data-action="acct-all">All accounts</button>` +
+    names.map(n => `<button class="chip ${sel.has(n) ? 'on' : ''}" data-action="acct-toggle" data-account="${esc(n)}">${esc(n)}</button>`).join('');
+  document.getElementById('symList').innerHTML = heldSymbols().map(s => `<option value="${esc(s)}">`).join('');
+}
+
+function kpi(label, value, delta, cls) {
+  return `<div class="kpi"><div class="label">${label}</div><div class="value ${cls || ''}">${value}</div>${delta ? `<div class="delta ${cls || ''}">${delta}</div>` : '<div class="delta">&nbsp;</div>'}</div>`;
+}
+
+function renderKpis() {
+  const items = filteredPositions();
+  let mv = 0, cost = 0, gain = 0, day = 0;
+  for (const { pos } of items) {
+    mv += pos.mktVal || 0; day += pos.dayChg || 0;
+    if (pos.costBasis !== null) { cost += pos.costBasis; gain += (pos.gain !== null ? pos.gain : (pos.mktVal || 0) - pos.costBasis); }
   }
+  const showCash = !db.ui.query;
+  const cash = showCash ? selectedAccountNames().reduce((t, n) => t + (db.accounts[n].cash || 0), 0) : 0;
+  document.getElementById('kpis').innerHTML =
+    kpi('Total value', fmtMoney(mv + cash), showCash ? `<span class="muted">incl. ${fmtMoney(cash)} cash</span>` : '<span class="muted">positions shown</span>') +
+    kpi('Gain / loss', fmtSignedMoney(gain), fmtPct(cost ? gain / Math.abs(cost) * 100 : null), signClass(gain)) +
+    kpi('Day change', fmtSignedMoney(day), fmtPct((mv - day) ? day / (mv - day) * 100 : null), signClass(day)) +
+    kpi('Cost basis', fmtMoney(cost), `<span class="muted">${plural(items.length, 'position')}</span>`);
+}
+
+function sortHeader(key, label, num) {
+  const on = db.ui.sortKey === key;
+  return `<th class="${num ? 'num' : ''}" data-action="sort" data-key="${key}" aria-sort="${on ? (db.ui.sortDir > 0 ? 'ascending' : 'descending') : 'none'}">${label}${on ? `<span class="arrow">${db.ui.sortDir > 0 ? '▲' : '▼'}</span>` : ''}</th>`;
+}
+
+function renderPositionsTable() {
   const rows = buildRows();
-  if (!rows.length) return `<p class="muted">No positions match the current filters.</p>`;
-  // Hide columns that are empty in every row (for example Ratings in PCRA files).
-  const cols = COLUMNS.filter(c => {
+  const g = settingNum(db.settings.gainPct, null), l = settingNum(db.settings.lossPct, null);
+  document.getElementById('posTitle').innerHTML = `Positions <span class="sub">${rows.length}</span>`;
+  document.getElementById('posLegend').innerHTML =
+    (g !== null ? `<span class="badge" style="background:var(--gain-bg);color:var(--gain)">Gain ≥ ${esc(g)}%</span>` : '') +
+    (l !== null ? `<span class="badge" style="background:var(--loss-bg);color:var(--loss)">Loss ≤ −${esc(Math.abs(l))}%</span>` : '') +
+    `<span>Tick a row to add it to the sell plan</span>`;
+
+  const el = document.getElementById('posTable');
+  if (!rows.length) { el.innerHTML = `<div class="empty">No positions match. <button class="btn sm" data-action="clear-filters">Clear filters</button></div>`; return; }
+
+  const cols = enabledColumns().filter(c => {
     if (c.key === 'account' && selectedAccountNames().length === 1 && !db.settings.combine) return false;
     return rows.some(r => r[c.key] !== null && r[c.key] !== undefined && r[c.key] !== '');
   });
-  let html = `<p class="muted small-text" style="margin-top:0">Click ▸ to see lots. Tick a box to add a position or a lot to the sell plan. Green = gain at or above ${esc(db.settings.gainPct || '--')}%, red = loss at or below −${esc(db.settings.lossPct || '--')}%.</p>
-    <div class="table-wrap"><table>
-    <tr><th class="nosort"></th><th class="nosort" title="Sell">Sell</th>${cols.map(c => `<th class="${c.num ? 'num' : ''}" data-action="sort" data-key="${c.key}">${c.label}${db.ui.sortKey === c.key ? (db.ui.sortDir > 0 ? ' ▲' : ' ▼') : ''}</th>`).join('')}</tr>`;
+  const colspan = cols.length + 2;
+  const totals = { mktVal: 0, costBasis: 0, gain: 0, dayChg: 0, targetValue: 0 };
 
-  const totals = { qty: null, mktVal: 0, costBasis: 0, gain: 0, dayChg: 0, targetValue: 0 };
+  let body = '';
   for (const r of rows) {
-    const selectedQty = r.lots.reduce((t, l) => t + Math.min(db.sells[l.id] || 0, l.qty), 0);
-    const totalQty = r.lots.reduce((t, l) => t + l.qty, 0);
+    const selectedQty = r.lots.reduce((t, x) => t + Math.min(db.sells[x.id] || 0, x.qty), 0);
+    const totalQty = r.lots.reduce((t, x) => t + x.qty, 0);
     const all = totalQty > 0 && selectedQty >= totalQty - 1e-9;
     const some = selectedQty > 0 && !all;
     const open = !!db.ui.expanded[r.rowKey];
-    html += `<tr class="${highlightClass(r.gainPct)}">
-      <td><span class="expander" data-action="expand" data-row="${esc(r.rowKey)}">${open ? '▾' : '▸'}</span></td>
-      <td><input type="checkbox" data-action="sell-row" data-row="${esc(r.rowKey)}" ${all ? 'checked' : ''} ${some ? 'data-indeterminate="1"' : ''} ${r.lots.length ? '' : 'disabled'}></td>
-      ${cols.map(c => `<td class="${c.num ? 'num' : ''}">${c.fmt(r)}</td>`).join('')}
+    body += `<tr class="${highlightClass(r.gainPct)}">
+      <td class="ctl"><div class="ctl-inner">
+        <button class="icon-btn sm" data-action="expand" data-row="${esc(r.rowKey)}" aria-expanded="${open}" aria-label="Show lots for ${esc(r.symbol)}" title="Show lots">${ICON.chev.replace('chev', 'chev' + (open ? ' open' : ''))}</button>
+        <input type="checkbox" data-action="sell-row" data-row="${esc(r.rowKey)}" ${all ? 'checked' : ''} ${some ? 'data-indeterminate="1"' : ''} ${r.lots.length ? '' : 'disabled'} aria-label="Sell ${esc(r.symbol)}" title="Add to sell plan">
+      </div></td>
+      <td class="c-head"><div class="sym">${esc(r.symbol)}</div><div class="sub">${esc(r.description)}</div></td>
+      ${cols.map(c => `<td class="${c.num ? 'num' : ''}" data-label="${esc(c.label)}">${c.cell(r)}</td>`).join('')}
     </tr>`;
-    if (open) html += `<tr class="lots-row"><td colspan="${cols.length + 2}">${renderLotsTable(r)}</td></tr>`;
-    totals.mktVal += r.mktVal || 0; totals.costBasis += r.costBasis || 0; totals.gain += r.gain || 0; totals.dayChg += r.dayChg || 0; totals.targetValue += r.targetValue || 0;
+    if (open) body += `<tr class="lots-row"><td colspan="${colspan}"><div class="lots-panel">${renderLotsPanel(r)}</div></td></tr>`;
+    for (const k of Object.keys(totals)) totals[k] += r[k] || 0;
   }
-  html += `<tr class="total"><td></td><td></td>${cols.map(c => {
-    if (c.key === 'symbol') return '<td>Total</td>';
-    if (['mktVal', 'costBasis'].includes(c.key)) return `<td class="num">${fmtMoney(totals[c.key])}</td>`;
-    if (['gain', 'dayChg'].includes(c.key)) return `<td class="num ${signClass(totals[c.key])}">${fmtSignedMoney(totals[c.key])}</td>`;
-    if (c.key === 'gainPct') return `<td class="num ${signClass(totals.gain)}">${fmtPct(totals.costBasis ? totals.gain / Math.abs(totals.costBasis) * 100 : null)}</td>`;
-    return `<td class="${c.num ? 'num' : ''}"></td>`;
+  const foot = `<tr><td></td><td class="c-head">Total</td>${cols.map(c => {
+    if (c.key === 'mktVal' || c.key === 'costBasis') return `<td class="num" data-label="${esc(c.label)}">${fmtMoney(totals[c.key])}</td>`;
+    if (c.key === 'targetValue') return totals.targetValue ? `<td class="num" data-label="${esc(c.label)}">${fmtMoney(totals.targetValue)}</td>` : '<td></td>';
+    if (c.key === 'dayChg') return `<td class="num ${signClass(totals.dayChg)}" data-label="${esc(c.label)}">${fmtSignedMoney(totals.dayChg)}</td>`;
+    if (c.key === 'gain') return `<td class="num ${signClass(totals.gain)}" data-label="${esc(c.label)}"><div class="two"><span>${fmtSignedMoney(totals.gain)}</span><span class="sub">${fmtPct(totals.costBasis ? totals.gain / Math.abs(totals.costBasis) * 100 : null)}</span></div></td>`;
+    return '<td></td>';
   }).join('')}</tr>`;
-  html += `</table></div>`;
-  return html;
+
+  el.innerHTML = `<div class="table-wrap"><table class="rt">
+    <thead><tr><th class="nosort" style="width:64px"></th>${sortHeader('symbol', 'Symbol')}${cols.map(c => sortHeader(c.key, c.label, c.num)).join('')}</tr></thead>
+    <tbody>${body}</tbody><tfoot>${foot}</tfoot></table></div>`;
+  el.querySelectorAll('input[data-indeterminate="1"]').forEach(c => { c.indeterminate = true; });
 }
 
 function termBadge(term) {
   if (term === 'LT') return '<span class="badge lt">Long term</span>';
   if (term === 'ST') return '<span class="badge st">Short term</span>';
-  return '<span class="badge unk">Unknown</span>';
+  return '<span class="badge">No date</span>';
 }
 
-function renderLotsTable(r) {
-  const multiAcct = r.members.length > 1;
+function renderLotsPanel(r) {
+  const multi = r.members.length > 1;
   let html = '';
-  if (r.overQty > 0) html += `<div class="warn">The lots add up to ${fmtQty(r.overQty)} more shares than the position. A lot file or a lot you typed in may be out of date.</div>`;
-  if (r.lots.some(l => l.isRest)) html += `<div class="muted small-text" style="margin-bottom:6px">"No lot info" means shares without a purchase date. Type the date in, upload a lot file, or add lots below.</div>`;
-  html += `<table>
-    <tr><th class="nosort">Sell</th>${multiAcct ? '<th class="nosort">Account</th>' : ''}<th class="nosort">Open date</th><th class="nosort">Term on sale date</th><th class="nosort num">Qty</th><th class="nosort num">Qty to sell</th><th class="nosort num">Cost/share</th><th class="nosort num">Cost basis</th><th class="nosort num">Value</th><th class="nosort num">Gain $</th><th class="nosort num">Gain %</th><th class="nosort">Source</th><th class="nosort"></th></tr>`;
+  if (r.overQty > 0) html += `<div class="alert warn" style="margin-bottom:10px">The lots add up to ${fmtQty(r.overQty)} more shares than the position. A lot file or a lot you typed in may be out of date.</div>`;
+  html += `<table class="rt"><thead><tr>
+      <th class="nosort">Sell</th>${multi ? '<th class="nosort">Account</th>' : ''}<th class="nosort">Open date</th><th class="nosort">Term</th>
+      <th class="nosort num">Qty</th><th class="nosort num">Qty to sell</th><th class="nosort num">Cost/share</th><th class="nosort num">Cost basis</th>
+      <th class="nosort num">Value</th><th class="nosort num">Gain / loss</th><th class="nosort"></th></tr></thead><tbody>`;
   for (const l of r.lots) {
     const sel = db.sells[l.id];
     const dateCell = (l.isRest || l.source === 'manual')
-      ? `<input type="date" value="${esc(l.openDate || '')}" data-action="${l.isRest ? 'rest-date' : 'manual-date'}" data-key="${esc(l.key)}" data-lot="${esc(l.id)}">`
+      ? `<input type="date" value="${esc(l.openDate || '')}" data-action="${l.isRest ? 'rest-date' : 'manual-date'}" data-key="${esc(l.key)}" data-lot="${esc(l.id)}" aria-label="Open date" title="${l.isRest ? 'No purchase date in your files. Type it in.' : 'Open date'}">`
       : esc(fmtDate(l.openDate));
     html += `<tr class="${highlightClass(l.gainPct)}">
-      <td><input type="checkbox" data-action="sell-lot" data-lot="${esc(l.id)}" ${sel ? 'checked' : ''}></td>
-      ${multiAcct ? `<td>${esc(l.account)}</td>` : ''}
-      <td>${dateCell}</td>
-      <td>${termBadge(l.term)} ${!l.taxable ? '<span class="badge ta">No tax</span>' : ''} ${l.washSale && !/^(no|n)$/i.test(l.washSale) ? '<span class="badge w">Wash sale</span>' : ''}</td>
-      <td class="num">${fmtQty(l.qty)}</td>
-      <td class="num">${sel ? `<input type="number" class="sellqty" min="0" step="any" max="${l.qty}" value="${Math.min(sel, l.qty)}" data-action="sell-qty" data-lot="${esc(l.id)}">` : ''}</td>
-      <td class="num">${fmtPrice(l.costPerShare)}</td>
-      <td class="num">${fmtMoney(l.costBasis)}</td>
-      <td class="num">${fmtMoney(l.value)}</td>
-      <td class="num ${signClass(l.gain)}">${fmtSignedMoney(l.gain)}</td>
-      <td class="num ${signClass(l.gainPct)}">${fmtPct(l.gainPct)}</td>
-      <td class="muted small-text">${l.isRest ? 'No lot info' : (l.source === 'manual' ? 'Typed in' : 'From file')}</td>
-      <td>${l.source === 'manual' ? `<button class="small danger" data-action="delete-lot" data-key="${esc(l.key)}" data-lot="${esc(l.id)}">Delete</button>` : ''}</td>
+      <td data-label="Sell"><input type="checkbox" data-action="sell-lot" data-lot="${esc(l.id)}" ${sel ? 'checked' : ''} aria-label="Sell this lot"></td>
+      ${multi ? `<td data-label="Account">${esc(l.account)}</td>` : ''}
+      <td data-label="Open date">${dateCell}</td>
+      <td data-label="Term">${termBadge(l.term)} ${!l.taxable ? '<span class="badge ta">No tax</span>' : ''} ${l.washSale && !/^(no|n)$/i.test(l.washSale) ? '<span class="badge w">Wash sale</span>' : ''}</td>
+      <td class="num" data-label="Qty">${fmtQty(l.qty)}</td>
+      <td class="num ${sel ? '' : 'hide-m'}" data-label="Qty to sell">${sel ? `<input type="number" class="qty-in" min="0" step="any" max="${l.qty}" value="${Math.min(sel, l.qty)}" data-action="sell-qty" data-lot="${esc(l.id)}" aria-label="Quantity to sell">` : '<span class="muted">--</span>'}</td>
+      <td class="num" data-label="Cost/share">${fmtPrice(l.costPerShare)}</td>
+      <td class="num" data-label="Cost basis">${fmtMoney(l.costBasis)}</td>
+      <td class="num" data-label="Value">${fmtMoney(l.value)}</td>
+      <td class="num" data-label="Gain / loss"><div class="two"><span class="${signClass(l.gain)}">${fmtSignedMoney(l.gain)}</span><span class="sub ${signClass(l.gainPct)}">${fmtPct(l.gainPct)}</span></div></td>
+      <td class="${l.source === 'manual' ? '' : 'hide-m'}">${l.source === 'manual' ? `<button class="icon-btn sm" data-action="delete-lot" data-key="${esc(l.key)}" data-lot="${esc(l.id)}" aria-label="Delete this lot" title="Delete lot">${ICON.trash}</button>` : `<span class="small muted">${l.isRest ? 'No lot info' : 'From file'}</span>`}</td>
     </tr>`;
   }
-  html += `</table>`;
-  // Form to type in a lot by hand.
-  html += `<div class="row" style="margin-top:8px" data-addlot="${esc(r.rowKey)}">
-      <span class="small-text muted">Add a lot by hand:</span>
-      ${multiAcct ? `<select data-f="account">${r.members.map(m => `<option>${esc(m.account)}</option>`).join('')}</select>` : `<input type="hidden" data-f="account" value="${esc(r.members[0].account)}">`}
-      <input type="date" data-f="date" title="Open date">
-      <input type="number" step="any" min="0" data-f="qty" placeholder="Qty">
-      <input type="number" step="any" min="0" data-f="cps" placeholder="Cost per share">
-      <button class="small" data-action="add-lot" data-row="${esc(r.rowKey)}" data-symbol="${esc(r.symbol)}">Add lot</button>
-    </div>`;
+  html += `</tbody></table>`;
+  const formOpen = db.ui.addLotOpen === r.rowKey;
+  html += formOpen
+    ? `<div class="addlot" data-addlot="${esc(r.rowKey)}">
+        ${multi ? `<label class="field">Account<select data-f="account">${r.members.map(m => `<option>${esc(m.account)}</option>`).join('')}</select></label>` : `<input type="hidden" data-f="account" value="${esc(r.members[0].account)}">`}
+        <label class="field">Open date<input type="date" data-f="date"></label>
+        <label class="field">Quantity<input type="number" step="any" min="0" data-f="qty"></label>
+        <label class="field">Cost per share<input type="number" step="any" min="0" data-f="cps"></label>
+        <button class="btn primary sm" data-action="add-lot" data-symbol="${esc(r.symbol)}">Add lot</button>
+        <button class="btn ghost sm" data-action="toggle-addlot" data-row="${esc(r.rowKey)}">Cancel</button>
+      </div>`
+    : `<div style="margin-top:10px" class="row">
+        <button class="btn ghost sm" data-action="toggle-addlot" data-row="${esc(r.rowKey)}">${ICON.plus} Add a lot by hand</button>
+        ${r.lots.some(x => x.isRest) ? '<span class="small muted">"No lot info" = shares without a purchase date. Type the date, upload a lot file, or add lots.</span>' : ''}
+      </div>`;
   return html;
 }
 
-/* ---- Sell tab ---- */
+/* ---------- Sell plan ---------- */
 
-let toolResult = null; // { kind: 'ticker' | 'offset', plan, message, symbol }
+let toolResult = null; // { kind: 'ticker' | 'offset', plan, message, symbol, account }
 
-function renderSaleRows(items, editable) {
-  return items.map(it => `<tr class="${highlightClass(it.lot.gainPct)}">
-      <td>${esc(it.lot.account)}</td>
-      <td><b>${esc(it.lot.symbol)}</b></td>
-      <td>${it.lot.openDate ? esc(fmtDate(it.lot.openDate)) : '<span class="muted">no date</span>'}</td>
-      <td>${it.lot.taxable ? termBadge(it.lot.term) : '<span class="badge ta">No tax (retirement)</span>'}</td>
-      <td class="num">${fmtQty(it.lot.qty)}</td>
-      <td class="num">${editable ? `<input type="number" class="sellqty" min="0" step="any" max="${it.lot.qty}" value="${it.qty}" data-action="sell-qty" data-lot="${esc(it.lot.id)}">` : fmtQty(it.qty)}</td>
-      <td class="num">${fmtPrice(it.lot.unitValue)}</td>
-      <td class="num">${fmtMoney(it.proceeds)}</td>
-      <td class="num">${fmtMoney(it.cost)}</td>
-      <td class="num ${signClass(it.gain)}">${fmtSignedMoney(it.gain)}</td>
-      ${editable ? `<td><button class="small danger" data-action="unsell" data-lot="${esc(it.lot.id)}">Remove</button></td>` : ''}
+function sellSkeleton() {
+  const s = db.settings;
+  const ratesMissing = settingNum(s.stRate, null) === null || settingNum(s.ltRate, null) === null;
+  return `<div id="sellRegion" class="split">
+    <div>
+      <section class="card">
+        <div class="card-head"><h2 id="sellTitle">Lots to sell</h2><button class="btn sm ghost danger" data-action="clear-sells" id="clearSellsBtn">Clear all</button></div>
+        <div id="sellList"></div>
+      </section>
+      <section class="card">
+        <div class="card-head">
+          <div><h2>Get to zero net gain</h2><div class="sub">Suggestions only. Review them, then add them to your plan.</div></div>
+          <div class="seg" role="tablist">
+            <button data-action="tool-mode" data-mode="ticker" class="${db.ui.toolMode !== 'offset' ? 'on' : ''}">One ticker</button>
+            <button data-action="tool-mode" data-mode="offset" class="${db.ui.toolMode === 'offset' ? 'on' : ''}">Offset my gains</button>
+          </div>
+        </div>
+        <div class="card-body stack">
+          <div id="toolControls"></div>
+          <div id="toolResult"></div>
+        </div>
+      </section>
+    </div>
+    <aside class="sticky-side">
+      <section class="card">
+        <div class="card-head"><h2>Summary</h2><span class="sub" id="saleDateNote"></span></div>
+        <div class="card-body" id="sellSummary"></div>
+        <details class="section" ${ratesMissing ? 'open' : ''}>
+          <summary>Tax settings</summary>
+          <div class="section-body stack">
+            <div class="grid-form">
+              <label class="field">Short-term rate (%)<input type="number" step="any" min="0" max="100" data-setting="stRate" value="${esc(s.stRate)}" placeholder="e.g. 24"></label>
+              <label class="field">Long-term rate (%)<input type="number" step="any" min="0" max="100" data-setting="ltRate" value="${esc(s.ltRate)}" placeholder="e.g. 15"></label>
+              <label class="field">Sale date<input type="date" data-setting="saleDate" value="${esc(s.saleDate)}"></label>
+              <label class="field">Loss limit ($/yr)<input type="number" step="any" min="0" data-setting="lossLimit" value="${esc(s.lossLimit)}"></label>
+              <label class="field">Other ST gains this year ($)<input type="number" step="any" data-setting="otherST" value="${esc(s.otherST)}" placeholder="0"></label>
+              <label class="field">Other LT gains this year ($)<input type="number" step="any" data-setting="otherLT" value="${esc(s.otherLT)}" placeholder="0"></label>
+            </div>
+            <p class="small muted">Use your combined rate (federal + state, + 3.8% if the net investment income tax applies). Losses already taken this year: enter as a negative number. Loss limit: $3,000, or $1,500 if married filing separately. Empty sale date = today.</p>
+          </div>
+        </details>
+      </section>
+      <div id="sellWarnings" class="stack" style="margin-top:16px"></div>
+    </aside>
+  </div>`;
+}
+
+/** Table of sales. editable = quantity boxes and remove buttons. */
+function saleTable(items, editable) {
+  const rows = items.map(it => `<tr class="${highlightClass(it.lot.gainPct)}">
+      <td class="c-head"><div class="sym">${esc(it.lot.symbol)}</div><div class="sub">${esc(it.lot.account)}</div></td>
+      <td data-label="Open date">${it.lot.openDate ? esc(fmtDate(it.lot.openDate)) : '<span class="muted">no date</span>'}</td>
+      <td data-label="Term">${it.lot.taxable ? termBadge(it.lot.term) : '<span class="badge ta">No tax</span>'}</td>
+      <td class="num" data-label="Shares">${editable ? `<input type="number" class="qty-in" min="0" step="any" max="${it.lot.qty}" value="${it.qty}" data-action="sell-qty" data-lot="${esc(it.lot.id)}" aria-label="Quantity to sell"><span class="of">of ${fmtQty(it.lot.qty)}</span>` : `${fmtQty(it.qty)}<span class="of">of ${fmtQty(it.lot.qty)}</span>`}</td>
+      <td class="num" data-label="Proceeds">${fmtMoney(it.proceeds)}</td>
+      <td class="num ${signClass(it.gain)}" data-label="Gain / loss">${fmtSignedMoney(it.gain)}</td>
+      ${editable ? `<td class="ctl"><button class="icon-btn sm" data-action="unsell" data-lot="${esc(it.lot.id)}" aria-label="Remove from plan" title="Remove">${ICON.x}</button></td>` : ''}
     </tr>`).join('');
+  const s = summarizeSales(items);
+  return `<div class="table-wrap"><table class="rt">
+    <thead><tr><th class="nosort">Symbol</th><th class="nosort">Open date</th><th class="nosort">Term</th><th class="nosort num">Shares</th><th class="nosort num">Proceeds</th><th class="nosort num">Gain / loss</th>${editable ? '<th class="nosort"></th>' : ''}</tr></thead>
+    <tbody>${rows}</tbody>
+    <tfoot><tr><td class="c-head">Total</td><td></td><td></td><td></td><td class="num" data-label="Proceeds">${fmtMoney(s.proceeds)}</td><td class="num ${signClass(s.gain)}" data-label="Gain / loss">${fmtSignedMoney(s.gain)}</td>${editable ? '<td></td>' : ''}</tr></tfoot>
+  </table></div>`;
 }
 
-function saleTableHead(editable) {
-  return `<tr><th class="nosort">Account</th><th class="nosort">Symbol</th><th class="nosort">Open date</th><th class="nosort">Term</th><th class="nosort num">Lot qty</th><th class="nosort num">Sell qty</th><th class="nosort num">Price</th><th class="nosort num">Est. proceeds</th><th class="nosort num">Cost</th><th class="nosort num">Gain $</th>${editable ? '<th class="nosort"></th>' : ''}</tr>`;
+function renderSellList() {
+  const items = sellItems();
+  document.getElementById('sellTitle').innerHTML = `Lots to sell <span class="sub">${items.length || ''}</span>`;
+  document.getElementById('clearSellsBtn').classList.toggle('hidden', !items.length);
+  document.getElementById('sellList').innerHTML = items.length ? saleTable(items, true)
+    : `<div class="empty">Nothing here yet.<br><span class="small">Tick positions or lots on the <a href="#" data-tab="positions">Positions</a> tab, or use the tools below.</span></div>`;
 }
 
-function renderSellTab() {
+function renderSellSummary() {
   const idx = allLotsIndex();
   const items = sellItems(idx);
   const s = summarizeSales(items);
-  const stat = (label, value, cls, note) => `<div class="stat"><div class="label">${label}</div><div class="value ${cls || ''}">${value}</div>${note ? `<div class="small-text muted">${note}</div>` : ''}</div>`;
-  let html = `<h2>Sell plan</h2>
-    <p class="muted small-text" style="margin-top:0">Prices come from the files you uploaded (as of: ${esc(Object.values(db.accounts).map(a => a.asOf).filter(Boolean).join('; ') || 'unknown')}). Sale date used for short/long term: <b>${esc(fmtDate(saleDate()))}</b>.</p>`;
+  const t = s.taxWith;
+  document.getElementById('saleDateNote').textContent = `Sale date ${fmtDate(saleDate())}`;
+  const taxCls = s.taxDue > 0 ? 'neg' : (s.taxDue < 0 ? 'pos' : '');
+  document.getElementById('sellSummary').innerHTML = `
+    <dl class="summary-list">
+      <dt>Estimated proceeds</dt><dd>${fmtMoney(s.proceeds)}</dd>
+      <dt>Short-term gain / loss</dt><dd class="${signClass(s.stGain)}">${fmtSignedMoney(s.stGain)}</dd>
+      <dt>Long-term gain / loss</dt><dd class="${signClass(s.ltGain)}">${fmtSignedMoney(s.ltGain)}</dd>
+      <dt>Retirement accounts <span class="badge ta">No tax</span></dt><dd class="${signClass(s.taGain)}">${fmtSignedMoney(s.taGain)}</dd>
+    </dl>
+    <div class="summary-total"><span class="label">Estimated tax</span><span class="value ${taxCls}">${s.taxDue === null ? '<span class="muted" style="font-size:14px">Add tax rates</span>' : fmtSignedMoney(s.taxDue)}</span></div>
+    <dl class="summary-list">
+      <dt>After tax</dt><dd><b>${s.taxDue === null ? '--' : fmtMoney(s.proceeds - Math.max(s.taxDue, 0))}</b></dd>
+    </dl>
+    <p class="small muted" style="margin-top:12px">After netting with other gains you entered: short-term ${fmtSignedMoney(t.st)}, long-term ${fmtSignedMoney(t.lt)}.
+      ${t.netLoss > 0 ? `Net loss ${fmtMoney(t.netLoss)}: ${fmtMoney(t.usedAgainstIncome)} offsets income this year, ${fmtMoney(t.carryForward)} carries forward.` : ''}
+      ${s.taxDue < 0 ? 'A negative tax means tax saved.' : ''} Estimate only, not tax advice.</p>`;
 
-  if (!items.length) {
-    html += `<p>Nothing in the sell plan yet. Tick positions or lots on the Positions tab, or use the tools below.</p>`;
-  } else {
-    html += `<div class="table-wrap"><table>${saleTableHead(true)}${renderSaleRows(items, true)}
-      <tr class="total"><td colspan="7">Total</td><td class="num">${fmtMoney(s.proceeds)}</td><td class="num">${fmtMoney(s.cost)}</td><td class="num ${signClass(s.gain)}">${fmtSignedMoney(s.gain)}</td><td></td></tr>
-      </table></div>
-      <div class="row" style="margin:8px 0"><button class="small danger" data-action="clear-sells">Clear sell plan</button></div>`;
-
-    const t = s.taxWith;
-    html += `<h3>Tax estimate</h3><div class="summary-grid">
-      ${stat('Estimated proceeds', fmtMoney(s.proceeds))}
-      ${stat('Short-term gain/loss (taxable accts)', fmtSignedMoney(s.stGain), signClass(s.stGain), s.unknownCount ? `${s.unknownCount} lot(s) with no date counted as short term` : '')}
-      ${stat('Long-term gain/loss (taxable accts)', fmtSignedMoney(s.ltGain), signClass(s.ltGain))}
-      ${stat('Retirement accounts gain/loss', fmtSignedMoney(s.taGain), signClass(s.taGain), 'No capital gains tax on these')}
-      ${stat('Estimated tax from these sales', s.taxDue === null ? 'Enter tax rates' : fmtSignedMoney(s.taxDue), s.taxDue > 0 ? 'neg' : (s.taxDue < 0 ? 'pos' : ''), s.taxDue < 0 ? 'Negative = tax saved' : '')}
-      ${stat('Proceeds after tax', s.taxDue === null ? '--' : fmtMoney(s.proceeds - Math.max(s.taxDue, 0)))}
-    </div>
-    <div class="info small-text">
-      After netting (including other gains you entered): short-term ${fmtSignedMoney(t.st)}, long-term ${fmtSignedMoney(t.lt)}.
-      ${t.netLoss > 0 ? `Net loss of ${fmtMoney(t.netLoss)}: ${fmtMoney(t.usedAgainstIncome)} can reduce ordinary income this year, ${fmtMoney(t.carryForward)} carries forward to next year.` : ''}
-      This is an estimate, not tax advice. It uses your two rates and the prices in the files.
-    </div>`;
-    if (s.unknownCount) html += `<div class="warn">${s.unknownCount} lot(s) have no purchase date, so I counted them as short term. Upload a lot file or type the dates in on the Positions tab.</div>`;
-    if (s.missingCost) html += `<div class="warn">${s.missingCost} lot(s) have no cost basis in the file and are left out of the gain and tax totals.</div>`;
-    const ws = washSaleWarnings(items, idx);
-    if (ws.length) html += `<div class="warn"><b>Wash sale checks</b><ul>${ws.map(w => `<li>${esc(w)}</li>`).join('')}</ul></div>`;
-    html += `<p class="muted small-text">When you place the order with Schwab, pick the specific lots to sell. If you don't, Schwab uses the account's default cost basis method and the result can be different from this plan.</p>`;
-  }
-
-  // Tools
-  const taxableSyms = [...new Set(Object.values(idx).filter(l => l.taxable).map(l => l.symbol))].sort();
-  const taxableAccts = Object.values(db.accounts).filter(a => a.taxable).map(a => a.name);
-  html += `<h3>Tool 1: sell a ticker with zero net gain</h3>
-    <p class="muted small-text" style="margin-top:0">Sells every losing lot of the ticker, then adds gaining lots (smallest gain per share first) until the gains cancel the losses. This sells the most shares while keeping the net gain at or just below $0.</p>
-    <div class="row">
-      <label class="field">Ticker<select id="zeroSymbol">${taxableSyms.map(s => `<option ${toolResult && toolResult.symbol === s ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select></label>
-      <label class="field">Accounts<select id="zeroAccount"><option value="">All taxable accounts</option>${taxableAccts.map(a => `<option ${toolResult && toolResult.account === a ? 'selected' : ''}>${esc(a)}</option>`).join('')}</select></label>
-      <button data-action="run-zero" ${taxableSyms.length ? '' : 'disabled'}>Find lots</button>
-    </div>
-    ${taxableSyms.length ? '' : '<p class="muted small-text">No holdings in taxable accounts. Sales in retirement accounts have no capital gains tax.</p>'}
-    <h3>Tool 2: offset the gains in my sell plan</h3>
-    <p class="muted small-text" style="margin-top:0">Looks for losing lots in your taxable accounts (not already in the plan) that bring the net gain of the plan, plus the other gains you entered, to $0. Biggest losses first, so there are fewer trades.</p>
-    <button data-action="run-offset">Suggest losing lots</button>`;
-
-  if (toolResult) {
-    const ps = summarizeSales(toolResult.plan);
-    html += `<div class="card" style="margin-top:12px;background:#fbfcfe">
-      <h3 style="margin-top:0">${toolResult.kind === 'ticker' ? `Zero net gain plan for ${esc(toolResult.symbol)}` : 'Suggested losing lots to offset your plan'}</h3>
-      ${toolResult.message ? `<div class="info">${esc(toolResult.message)}</div>` : ''}
-      ${toolResult.plan.length ? `<div class="table-wrap"><table>${saleTableHead(false)}${renderSaleRows(toolResult.plan, false)}
-        <tr class="total"><td colspan="7">Total</td><td class="num">${fmtMoney(ps.proceeds)}</td><td class="num">${fmtMoney(ps.cost)}</td><td class="num ${signClass(ps.gain)}">${fmtSignedMoney(ps.gain)}</td></tr></table></div>
-        <p class="small-text">Lots: ${toolResult.plan.length}. Shares: ${fmtQty(toolResult.plan.reduce((t, p) => t + p.qty, 0))}. Net gain of this list: <b class="${signClass(ps.gain)}">${fmtSignedMoney(ps.gain)}</b>.</p>
-        ${(() => { const w = washSaleWarnings(toolResult.plan, idx); return w.length ? `<div class="warn"><b>Wash sale checks</b><ul>${w.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''; })()}
-        <div class="row"><button class="primary" data-action="apply-tool">${toolResult.kind === 'ticker' ? `Replace ${esc(toolResult.symbol)} in my sell plan with this` : 'Add these to my sell plan'}</button>
-        <button data-action="dismiss-tool">Close</button></div>` : `<button data-action="dismiss-tool">Close</button>`}
-    </div>`;
-  }
-  return html;
+  // Warnings
+  const warn = [];
+  if (s.unknownCount) warn.push(`<div class="alert warn">${ICON.warn} ${plural(s.unknownCount, 'lot')} with no purchase date counted as short term. Add dates on the Positions tab or upload a lot file.</div>`);
+  if (s.missingCost) warn.push(`<div class="alert warn">${plural(s.missingCost, 'lot')} with no cost basis left out of the totals.</div>`);
+  const ws = washSaleWarnings(items, idx);
+  if (ws.notes.length) warn.push(`<details class="alert warn" open><summary>Wash sale checks (${ws.notes.length})</summary><ul>${ws.notes.map(w => `<li>${esc(w)}</li>`).join('')}</ul></details>`);
+  if (ws.avoid.length) warn.push(`<div class="alert info">Don't buy ${esc(ws.avoid.join(', '))} (or anything substantially identical) in any account, retirement accounts included, for 30 days after selling at a loss.</div>`);
+  if (items.length) warn.push(`<div class="alert info">When you place the order, choose the specific lots to sell. Otherwise Schwab uses the account's default cost basis method and the result can differ from this plan.</div>`);
+  document.getElementById('sellWarnings').innerHTML = warn.join('');
 }
 
-/* ---- Targets tab ---- */
+function renderToolControls() {
+  const idx = allLotsIndex();
+  const taxableSyms = [...new Set(Object.values(idx).filter(l => l.taxable).map(l => l.symbol))].sort();
+  const taxableAccts = Object.values(db.accounts).filter(a => a.taxable).map(a => a.name);
+  const frac = `<label class="switch"><input type="checkbox" data-action="fractional" ${db.settings.fractional ? 'checked' : ''}><span class="track"></span><span>Fractional shares</span></label>`;
+  const el = document.getElementById('toolControls');
+  if (db.ui.toolMode === 'offset') {
+    el.innerHTML = `<p class="small muted">Finds losing lots in your taxable accounts (not already in the plan) whose losses cancel the plan's net gain, plus other gains you entered. Biggest losses first, so fewer trades.</p>
+      <div class="row"><button class="btn primary" data-action="run-offset">Suggest losing lots</button>${frac}</div>`;
+    return;
+  }
+  if (!taxableSyms.length) { el.innerHTML = `<p class="small muted">No holdings in taxable accounts. Sales in retirement accounts have no capital gains tax.</p>`; return; }
+  const cur = toolResult && toolResult.kind === 'ticker' ? toolResult : {};
+  el.innerHTML = `<p class="small muted">Sells every losing lot of the ticker, then adds gaining lots (smallest gain per share first) until gains cancel losses. That's the most shares you can sell with no net gain.</p>
+    <div class="row" style="align-items:flex-end">
+      <label class="field">Ticker<select id="zeroSymbol">${taxableSyms.map(s => `<option ${cur.symbol === s ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select></label>
+      <label class="field">Accounts<select id="zeroAccount"><option value="">All taxable accounts</option>${taxableAccts.map(a => `<option ${cur.account === a ? 'selected' : ''}>${esc(a)}</option>`).join('')}</select></label>
+      <button class="btn primary" data-action="run-zero">Find lots</button>
+      ${frac}
+    </div>`;
+}
 
-function renderTargetsTab() {
+function renderToolResult() {
+  const el = document.getElementById('toolResult');
+  if (!toolResult || (toolResult.kind === 'offset') !== (db.ui.toolMode === 'offset')) { el.innerHTML = ''; return; }
+  const ps = summarizeSales(toolResult.plan);
+  const ws = washSaleWarnings(toolResult.plan);
+  el.innerHTML = `
+    ${toolResult.message ? `<div class="alert info">${esc(toolResult.message)}</div>` : ''}
+    ${toolResult.plan.length ? `
+      <div class="row" style="justify-content:space-between">
+        <div><b>${toolResult.kind === 'ticker' ? `Plan for ${esc(toolResult.symbol)}` : 'Suggested losing lots'}</b>
+          <span class="small muted"> · ${plural(toolResult.plan.length, 'lot')} · ${fmtQty(toolResult.plan.reduce((t, p) => t + p.qty, 0))} shares · net <span class="${signClass(ps.gain)}">${fmtSignedMoney(ps.gain)}</span></span></div>
+      </div>
+      <div class="card" style="box-shadow:none">${saleTable(toolResult.plan, false)}</div>
+      ${ws.notes.length ? `<details class="alert warn"><summary>Wash sale checks (${ws.notes.length})</summary><ul>${ws.notes.map(x => `<li>${esc(x)}</li>`).join('')}</ul></details>` : ''}
+      <div class="row">
+        <button class="btn primary" data-action="apply-tool">${toolResult.kind === 'ticker' ? `Use this plan for ${esc(toolResult.symbol)}` : 'Add to my sell plan'}</button>
+        <button class="btn ghost" data-action="dismiss-tool">Dismiss</button>
+      </div>` : ''}`;
+}
+
+/* ---------- Targets ---------- */
+
+function renderTargets() {
   const items = filteredPositions();
-  if (!items.length) return `<p class="muted">Load positions first.</p>`;
+  const el = document.getElementById('targetsRegion');
   const bySym = {};
   for (const { account, pos } of items) {
-    const r = bySym[pos.symbol] = bySym[pos.symbol] || { symbol: pos.symbol, description: pos.description, price: pos.price, qty: 0, mktVal: 0, costBasis: 0, mult: multiplier(pos), accounts: [] };
-    r.qty += pos.qty || 0; r.mktVal += pos.mktVal || 0; r.costBasis += pos.costBasis || 0; r.accounts.push(account);
+    const r = bySym[pos.symbol] = bySym[pos.symbol] || { symbol: pos.symbol, description: pos.description, price: pos.price, qty: 0, mktVal: 0, costBasis: 0, mult: multiplier(pos), accounts: new Set() };
+    r.qty += pos.qty || 0; r.mktVal += pos.mktVal || 0; r.costBasis += pos.costBasis || 0; r.accounts.add(account);
   }
   const rows = Object.values(bySym).sort((a, b) => a.symbol.localeCompare(b.symbol));
-  let tNow = 0, tTarget = 0, tCost = 0;
-  let html = `<h2>Target prices</h2>
-    <p class="muted small-text" style="margin-top:0">Type a target price for a ticker. It uses the shares in the accounts selected above. Targets are saved per ticker.</p>
-    <div class="table-wrap"><table>
-    <tr><th class="nosort">Symbol</th><th class="nosort">Description</th><th class="nosort">Accounts</th><th class="nosort num">Qty</th><th class="nosort num">Price now</th><th class="nosort num">Value now</th><th class="nosort num">Target price</th><th class="nosort num">Value at target</th><th class="nosort num">Change from now</th><th class="nosort num">Gain vs. cost at target</th></tr>`;
-  for (const r of rows) {
+  let tNow = 0, tTarget = 0, tCost = 0, nTargets = 0;
+  const body = rows.map(r => {
     const t = num(db.targets[r.symbol]);
     const tv = t === null ? null : r.qty * t * r.mult;
     const change = tv === null ? null : tv - r.mktVal;
     const vsCost = tv === null ? null : tv - r.costBasis;
-    if (tv !== null) { tNow += r.mktVal; tTarget += tv; tCost += r.costBasis; }
-    html += `<tr>
-      <td><b>${esc(r.symbol)}</b></td><td>${esc(r.description)}</td><td class="small-text">${esc([...new Set(r.accounts)].join(', '))}</td>
-      <td class="num">${fmtQty(r.qty)}</td><td class="num">${fmtPrice(r.price)}</td><td class="num">${fmtMoney(r.mktVal)}</td>
-      <td class="num"><input type="number" step="any" min="0" value="${t === null ? '' : t}" data-action="target" data-symbol="${esc(r.symbol)}" placeholder="price"></td>
-      <td class="num">${fmtMoney(tv)}</td>
-      <td class="num ${signClass(change)}">${change === null ? '--' : `${fmtSignedMoney(change)} (${fmtPct(r.mktVal ? change / r.mktVal * 100 : null)})`}</td>
-      <td class="num ${signClass(vsCost)}">${vsCost === null ? '--' : `${fmtSignedMoney(vsCost)} (${fmtPct(r.costBasis ? vsCost / Math.abs(r.costBasis) * 100 : null)})`}</td>
+    if (tv !== null) { tNow += r.mktVal; tTarget += tv; tCost += r.costBasis; nTargets++; }
+    const upside = (t !== null && r.price) ? (t / r.price - 1) * 100 : null;
+    return `<tr>
+      <td class="c-head"><div class="sym">${esc(r.symbol)}</div><div class="sub">${esc(r.description)} · ${esc([...r.accounts].join(', '))}</div></td>
+      <td class="num" data-label="Shares">${fmtQty(r.qty)}</td>
+      <td class="num" data-label="Price now">${fmtPrice(r.price)}</td>
+      <td class="num" data-label="Value now">${fmtMoney(r.mktVal)}</td>
+      <td class="num" data-label="Target price"><input type="number" class="qty-in" step="any" min="0" value="${t === null ? '' : t}" data-action="target" data-symbol="${esc(r.symbol)}" placeholder="$" aria-label="Target price for ${esc(r.symbol)}">${upside !== null ? `<div class="small ${signClass(upside)}">${fmtPct(upside)}</div>` : ''}</td>
+      <td class="num" data-label="Value at target">${tv === null ? '<span class="muted">--</span>' : `<b>${fmtMoney(tv)}</b>`}</td>
+      <td class="num" data-label="Change from now">${change === null ? '<span class="muted">--</span>' : `<span class="${signClass(change)}">${fmtSignedMoney(change)}</span>`}</td>
+      <td class="num" data-label="Gain over cost">${vsCost === null ? '<span class="muted">--</span>' : `<div class="two"><span class="${signClass(vsCost)}">${fmtSignedMoney(vsCost)}</span><span class="sub">${fmtPct(r.costBasis ? vsCost / Math.abs(r.costBasis) * 100 : null)}</span></div>`}</td>
     </tr>`;
-  }
-  html += `<tr class="total"><td colspan="5">Tickers with a target</td><td class="num">${fmtMoney(tNow)}</td><td></td><td class="num">${fmtMoney(tTarget)}</td>
-      <td class="num ${signClass(tTarget - tNow)}">${fmtSignedMoney(tTarget - tNow)}</td><td class="num ${signClass(tTarget - tCost)}">${fmtSignedMoney(tTarget - tCost)}</td></tr>`;
-  html += `</table></div>`;
-  return html;
+  }).join('');
+  el.innerHTML = `
+    <div class="kpis">
+      ${kpi('Value now', fmtMoney(tNow), `<span class="muted">${plural(nTargets, 'ticker')} with a target</span>`)}
+      ${kpi('Value at targets', fmtMoney(tTarget))}
+      ${kpi('Change from now', fmtSignedMoney(tTarget - tNow), fmtPct(tNow ? (tTarget - tNow) / tNow * 100 : null), signClass(tTarget - tNow))}
+      ${kpi('Gain over cost at targets', fmtSignedMoney(tTarget - tCost), fmtPct(tCost ? (tTarget - tCost) / Math.abs(tCost) * 100 : null), signClass(tTarget - tCost))}
+    </div>
+    <section class="card">
+      <div class="card-head"><h2>Target prices <span class="sub">${rows.length}</span></h2><span class="small muted">Uses shares in the accounts picked on the Positions tab. Targets are saved per ticker.</span></div>
+      ${rows.length ? `<div class="table-wrap"><table class="rt">
+        <thead><tr><th class="nosort">Symbol</th><th class="nosort num">Shares</th><th class="nosort num">Price now</th><th class="nosort num">Value now</th><th class="nosort num">Target price</th><th class="nosort num">Value at target</th><th class="nosort num">Change from now</th><th class="nosort num">Gain over cost</th></tr></thead>
+        <tbody>${body}</tbody></table></div>` : '<div class="empty">No positions match the filters on the Positions tab.</div>'}
+    </section>`;
 }
 
-/* ---- Help tab ---- */
+/* ---------- Accounts ---------- */
 
-function renderHelpTab() {
-  return `<div class="help">
-    <h2>How to use this</h2>
-    <ol>
-      <li><b>Download your positions from Schwab.</b> For each account, open Positions and click Export. Save the CSV files anywhere.</li>
-      <li><b>Optional, for taxes: download lot details.</b> Schwab's Unrealized Gain/Loss page shows each purchase (lot) with its open date. Export it. Without lot files, every position is one lot with no date, and you can type dates in.</li>
-      <li><b>Drop all the files in the upload box.</b> One file or many. A newer file for the same account replaces the old positions.</li>
-      <li><b>Pick accounts and tickers</b> with the buttons and the Ticker menu. Tick "Combine same ticker" to see one row per ticker.</li>
-      <li><b>Sell plan:</b> tick a position or a lot. The Sell plan tab shows the tax estimate, wash sale checks, and two tools to get to zero net gain.</li>
-      <li><b>Target prices:</b> type a price per ticker to see what the shares would be worth.</li>
-      <li><b>Save backup</b> often. It downloads a file with everything (positions, lots, targets, settings). Use <b>Load backup</b> on another computer or browser.</li>
-    </ol>
-    <h3>Good to know</h3>
-    <ul>
-      <li>Prices are the ones in your files, not live prices. Upload new files to update.</li>
-      <li>Short or long term: a lot is long term when the sale date is more than one year after the open date.</li>
-      <li>Retirement accounts (PCRA, IRA, 401k) don't pay capital gains tax when you sell, so they are left out of the tax estimate and the zero-gain tools. You can change each account's setting at the top.</li>
-      <li>The tax figure is an estimate using your two rates. It is not tax advice.</li>
-      <li>Your data never leaves this computer. The page blocks all internet access.</li>
-    </ul>
-  </div>`;
+function renderAccounts() {
+  const accts = Object.values(db.accounts);
+  document.getElementById('accountsRegion').innerHTML = `
+    <div class="split">
+      <section class="card">
+        <div class="card-head"><h2>Accounts <span class="sub">${accts.length}</span></h2></div>
+        ${accts.length ? `<div class="acct-list">${accts.map(a => {
+          const mv = a.positions.reduce((t, p) => t + (p.mktVal || 0), 0);
+          return `<div class="acct">
+            <div><div class="name">${esc(a.name)}</div><div class="meta">${esc(a.asOf ? 'As of ' + a.asOf : 'Date unknown')} · ${esc(a.file || '')}</div></div>
+            <div class="money"><div>${fmtMoney(mv + (a.cash || 0))}</div><div class="meta">${plural(a.positions.length, 'position')} · ${fmtMoney(a.cash)} cash</div></div>
+            <label class="switch" title="Turn off for retirement accounts (PCRA, IRA, 401k), where selling has no capital gains tax">
+              <input type="checkbox" data-action="set-taxable" data-account="${esc(a.name)}" ${a.taxable ? 'checked' : ''}><span class="track"></span><span>${a.taxable ? 'Taxed when sold' : 'Retirement (no tax)'}</span>
+            </label>
+            <button class="icon-btn" data-action="remove-account" data-account="${esc(a.name)}" aria-label="Remove ${esc(a.name)}" title="Remove account">${ICON.trash}</button>
+          </div>`;
+        }).join('')}</div>` : '<div class="empty">No accounts yet. Add your Schwab CSV files.</div>'}
+        ${accts.length ? `<div class="card-body small muted" style="border-top:1px solid var(--border)">Accounts with PCRA, IRA, 401k and similar in the name start as retirement accounts. Uploading a newer file for the same account replaces its positions.</div>` : ''}
+      </section>
+      <aside class="stack">
+        <section class="card">
+          <div class="card-head"><h2>Add files</h2><button class="icon-btn sm" data-action="show-help" aria-label="How to export from Schwab" title="How to export">${ICON.help}</button></div>
+          <div class="card-body"><div class="drop" data-action="pick-files"><b style="color:var(--text)">Drop CSV files here</b><div class="small">or click to choose. Positions and lot files.</div></div></div>
+        </section>
+        <section class="card">
+          <div class="card-head"><h2>Backup</h2></div>
+          <div class="card-body stack">
+            <p class="small muted">Your data saves in this browser on its own. A backup file lets you move it to another computer or keep a copy.</p>
+            <div class="row">
+              <button class="btn" data-action="save-backup">${ICON.save} Save backup</button>
+              <button class="btn" data-action="pick-backup">${ICON.open} Load backup</button>
+            </div>
+            ${DEMO ? '' : `<button class="btn ghost danger sm" data-action="clear-all">${ICON.trash} Clear all data</button>`}
+          </div>
+        </section>
+      </aside>
+    </div>`;
+}
+
+/* ---------- Help ---------- */
+
+function showHelp() {
+  const root = document.getElementById('modalRoot');
+  root.innerHTML = `<div class="modal-bg" data-action="close-modal"><div class="modal help" role="dialog" aria-modal="true" style="max-width:720px">
+    <div class="modal-head"><h2>How to use this</h2><button class="icon-btn" data-action="close-modal" aria-label="Close">${ICON.x}</button></div>
+    <div class="modal-body">
+      <ol>
+        <li><b>Export positions from Schwab.</b> For each account, open Positions and click Export. Choosing "All accounts" first gives you one file for everything.</li>
+        <li><b>Optional: export lots.</b> The Unrealized Gain/Loss page lists each purchase (lot) with its open date. Export it for short/long term tax estimates.</li>
+        <li><b>Upload.</b> Click Upload or drop files anywhere on the page. Newer files replace older ones for the same account.</li>
+        <li><b>Positions:</b> pick accounts with the chips, type a ticker to see it everywhere, turn on Combine for one row per ticker. Display sets highlight levels and columns.</li>
+        <li><b>Sell plan:</b> tick positions or lots, then see proceeds, short/long term gains and estimated tax. "Get to zero net gain" suggests lots to sell.</li>
+        <li><b>Targets:</b> type a price per ticker to see what your shares would be worth.</li>
+      </ol>
+      <h3>Good to know</h3>
+      <ul>
+        <li>Prices are the ones in your files, not live prices. Upload new files to update.</li>
+        <li>A lot is long term when the sale date is more than one year after the open date.</li>
+        <li>Retirement accounts (PCRA, IRA, 401k) are left out of the tax math. Change it per account on the Accounts tab.</li>
+        <li>Tax figures are estimates using your rates. Not tax advice.</li>
+        <li>Your data never leaves this computer. The page blocks all internet access.</li>
+      </ul>
+    </div>
+  </div></div>`;
 }
 
 /* ==========================================================================
@@ -1577,77 +1975,93 @@ function renderHelpTab() {
    ========================================================================== */
 
 function rowByKey(rowKey) { return buildRows().find(r => r.rowKey === rowKey); }
+function closeMenus(except) { document.querySelectorAll('details.menu[open]').forEach(d => { if (d !== except) d.removeAttribute('open'); }); }
 
 document.addEventListener('click', e => {
+  // Close open menus when clicking outside them.
+  const inMenu = e.target.closest('details.menu');
+  closeMenus(inMenu);
+
   const tab = e.target.closest('[data-tab]');
-  if (tab) { db.ui.tab = tab.dataset.tab; saveDb(); renderTabs(); return; }
+  if (tab) { e.preventDefault(); db.ui.tab = tab.dataset.tab; saveDb(); renderView(); window.scrollTo(0, 0); return; }
   const el = e.target.closest('[data-action]');
   if (!el) return;
   const a = el.dataset.action;
-  const idx = () => allLotsIndex();
+  if (el.closest('.menu-panel') && el.classList.contains('menu-item')) closeMenus();
 
   switch (a) {
     case 'pick-files': document.getElementById('fileInput').click(); break;
     case 'pick-backup': document.getElementById('backupInput').click(); break;
     case 'save-backup': saveBackup(); break;
+    case 'show-help': showHelp(); break;
+    case 'close-modal': if (e.target === el || el.tagName === 'BUTTON') document.getElementById('modalRoot').innerHTML = ''; break;
+    case 'toggle-theme': setTheme(currentTheme() === 'dark' ? 'light' : 'dark'); renderChrome(); break;
+    case 'reset-demo': db = buildDemoDb(); toolResult = null; renderView(); toast('Demo reset.'); break;
+    case 'exit-demo': location.href = location.pathname; break;
     case 'clear-all':
       if (confirm('Remove all accounts, lots, targets and the sell plan from this browser? Save a backup first if you want to keep them.')) {
-        db = defaultDb(); toolResult = null; saveDb(); renderAll(); toast('All data cleared.');
+        db = defaultDb(); toolResult = null; saveDb(); renderView(); toast('All data cleared.');
       }
       break;
     case 'remove-account': {
       const n = el.dataset.account;
-      if (!confirm(`Remove "${n}" from the dashboard? (Its lots and dates are removed too.)`)) break;
+      if (!confirm(`Remove "${n}" from the dashboard? Its lots and dates are removed too.`)) break;
       delete db.accounts[n];
       for (const k of Object.keys(db.lots)) if (k.startsWith(n + '||')) delete db.lots[k];
       for (const k of Object.keys(db.restDates)) if (k.startsWith(n + '||')) delete db.restDates[k];
       db.ui.accounts = db.ui.accounts.filter(x => x !== n);
-      pruneSells(); saveDb(); renderData();
+      pruneSells(); saveDb(); refresh();
       break;
     }
-    case 'acct-all': db.ui.accounts = []; saveDb(); renderData(); break;
+    case 'acct-all': db.ui.accounts = []; saveDb(); refresh(); break;
     case 'acct-toggle': {
-      const n = el.dataset.account;
       const set = new Set(db.ui.accounts);
-      set.has(n) ? set.delete(n) : set.add(n);
+      set.has(el.dataset.account) ? set.delete(el.dataset.account) : set.add(el.dataset.account);
       db.ui.accounts = [...set];
-      saveDb(); renderData();
+      saveDb(); refresh();
+      break;
+    }
+    case 'clear-filters': {
+      db.ui.accounts = []; db.ui.query = '';
+      const q = document.getElementById('query'); if (q) q.value = '';
+      saveDb(); refresh();
       break;
     }
     case 'sort': {
       const k = el.dataset.key;
-      if (db.ui.sortKey === k) db.ui.sortDir *= -1; else { db.ui.sortKey = k; db.ui.sortDir = (k === 'symbol' || k === 'description' || k === 'account') ? 1 : -1; }
-      saveDb(); renderTabs();
+      if (db.ui.sortKey === k) db.ui.sortDir *= -1; else { db.ui.sortKey = k; db.ui.sortDir = ['symbol', 'description', 'account', 'assetType', 'ratings', 'reinvest', 'reinvestCG'].includes(k) ? 1 : -1; }
+      saveDb(); refresh();
       break;
     }
     case 'expand': {
       const k = el.dataset.row;
       if (db.ui.expanded[k]) delete db.ui.expanded[k]; else db.ui.expanded[k] = true;
-      saveDb(); renderTabs();
+      saveDb(); refresh();
       break;
     }
+    case 'toggle-addlot': db.ui.addLotOpen = db.ui.addLotOpen === el.dataset.row ? null : el.dataset.row; refresh(); break;
     case 'sell-row': {
       const r = rowByKey(el.dataset.row);
       if (!r) break;
       const allSelected = r.lots.every(l => (db.sells[l.id] || 0) >= l.qty - 1e-9);
       for (const l of r.lots) { if (allSelected) delete db.sells[l.id]; else db.sells[l.id] = l.qty; }
-      saveDb(); renderData();
+      saveDb(); refresh();
       break;
     }
     case 'sell-lot': {
       const id = el.dataset.lot;
-      const lot = idx()[id];
+      const lot = allLotsIndex()[id];
       if (db.sells[id]) delete db.sells[id]; else if (lot) db.sells[id] = lot.qty;
-      saveDb(); renderData();
+      saveDb(); refresh();
       break;
     }
-    case 'unsell': delete db.sells[el.dataset.lot]; saveDb(); renderData(); break;
-    case 'clear-sells': if (confirm('Clear the whole sell plan?')) { db.sells = {}; saveDb(); renderData(); } break;
+    case 'unsell': delete db.sells[el.dataset.lot]; saveDb(); refresh(); break;
+    case 'clear-sells': if (confirm('Clear the whole sell plan?')) { db.sells = {}; saveDb(); refresh(); } break;
     case 'delete-lot': {
       const key = el.dataset.key, id = el.dataset.lot;
       db.lots[key] = (db.lots[key] || []).filter(l => l.id !== id);
       delete db.sells[id];
-      saveDb(); renderData();
+      saveDb(); refresh();
       break;
     }
     case 'add-lot': {
@@ -1657,85 +2071,107 @@ document.addEventListener('click', e => {
       if (!date || !qty || qty <= 0 || cps === null) { toast('Fill in the open date, quantity and cost per share.', true); break; }
       const key = pkey(account, el.dataset.symbol);
       (db.lots[key] = db.lots[key] || []).push({ id: `${key}|m|${Date.now()}`, openDate: date, qty, costBasis: qty * cps, term: null, washSale: '', source: 'manual' });
-      saveDb(); renderData();
+      db.ui.addLotOpen = null;
+      saveDb(); refresh();
+      break;
+    }
+    case 'reset-cols': {
+      db.ui.columns = null; saveDb();
+      const enabled = new Set(enabledColumns().map(c => c.key));
+      document.querySelectorAll('[data-action="toggle-col"]').forEach(c => { c.checked = enabled.has(c.dataset.key); });
+      refresh();
+      break;
+    }
+    case 'tool-mode': {
+      db.ui.toolMode = el.dataset.mode; saveDb();
+      document.querySelectorAll('[data-action="tool-mode"]').forEach(b => b.classList.toggle('on', b === el));
+      refresh();
       break;
     }
     case 'run-zero': {
       const sym = document.getElementById('zeroSymbol').value;
       const acct = document.getElementById('zeroAccount').value;
-      const r = planZeroNetForTicker(sym, acct || null);
-      toolResult = { kind: 'ticker', symbol: sym, account: acct, ...r };
-      renderTabs();
+      toolResult = { kind: 'ticker', symbol: sym, account: acct, ...planZeroNetForTicker(sym, acct || null) };
+      renderToolResult();
       break;
     }
-    case 'run-offset': toolResult = { kind: 'offset', ...planOffset() }; renderTabs(); break;
+    case 'run-offset': toolResult = { kind: 'offset', ...planOffset() }; renderToolResult(); break;
     case 'apply-tool': {
       if (!toolResult) break;
       if (toolResult.kind === 'ticker') {
-        const lotsIdx = idx();
+        const idx = allLotsIndex();
         for (const id of Object.keys(db.sells)) {
-          const l = lotsIdx[id];
+          const l = idx[id];
           if (l && l.symbol === toolResult.symbol && l.taxable && (!toolResult.account || l.account === toolResult.account)) delete db.sells[id];
         }
       }
       for (const p of toolResult.plan) db.sells[p.lot.id] = Math.min((db.sells[p.lot.id] || 0) + p.qty, p.lot.qty);
-      toolResult = null; saveDb(); renderData(); toast('Sell plan updated.');
+      toolResult = null; saveDb(); refresh(); toast('Sell plan updated.');
       break;
     }
-    case 'dismiss-tool': toolResult = null; renderTabs(); break;
+    case 'dismiss-tool': toolResult = null; renderToolResult(); break;
   }
 });
 
 document.addEventListener('change', e => {
   const el = e.target;
   const a = el.dataset.action;
-  if (a === 'set-taxable') { db.accounts[el.dataset.account].taxable = el.value === '1'; saveDb(); renderData(); return; }
+  if (a === 'set-taxable') { db.accounts[el.dataset.account].taxable = el.checked; toolResult = null; saveDb(); refresh(); return; }
+  if (a === 'combine') { db.settings.combine = el.checked; saveDb(); refresh(); return; }
+  if (a === 'fractional') { db.settings.fractional = el.checked; toolResult = null; saveDb(); refresh(); return; }
+  if (a === 'toggle-col') {
+    const set = new Set(enabledColumns().map(c => c.key));
+    el.checked ? set.add(el.dataset.key) : set.delete(el.dataset.key);
+    db.ui.columns = [...set]; saveDb(); refresh(); return;
+  }
   if (a === 'sell-qty') {
     const q = num(el.value);
     if (q === null || q <= 0) delete db.sells[el.dataset.lot]; else db.sells[el.dataset.lot] = q;
-    saveDb(); renderData(); return;
+    saveDb(); refresh(); return;
   }
   if (a === 'rest-date') {
     const d = parseDate(el.value);
     if (d) db.restDates[el.dataset.key] = d; else delete db.restDates[el.dataset.key];
-    saveDb(); renderData(); return;
+    saveDb(); refresh(); return;
   }
   if (a === 'manual-date') {
     const d = parseDate(el.value);
     const lot = (db.lots[el.dataset.key] || []).find(l => l.id === el.dataset.lot);
     if (lot && d) lot.openDate = d;
-    saveDb(); renderData(); return;
+    saveDb(); refresh(); return;
   }
   if (a === 'target') {
     const t = num(el.value);
     if (t === null) delete db.targets[el.dataset.symbol]; else db.targets[el.dataset.symbol] = t;
-    saveDb(); renderData(); return;
+    saveDb(); refresh(); return;
   }
-  if (el.id === 'symbolFilter') { db.ui.symbol = el.value; saveDb(); renderData(); return; }
-  if (el.id === 'combineToggle') { db.settings.combine = el.checked; saveDb(); renderData(); return; }
-  if (el.id === 'setFractional') { db.settings.fractional = el.checked; toolResult = null; saveDb(); renderData(); return; }
   if (el.id === 'fileInput') { importFiles(el.files).finally(() => { el.value = ''; }); return; }
   if (el.id === 'backupInput') { loadBackup(el.files[0]).finally(() => { el.value = ''; }); return; }
 });
 
-/** Settings boxes save as you type. */
-const SETTING_INPUTS = { setGain: 'gainPct', setLoss: 'lossPct', setST: 'stRate', setLT: 'ltRate', setSaleDate: 'saleDate', setOtherST: 'otherST', setOtherLT: 'otherLT', setLossLimit: 'lossLimit' };
-for (const [id, key] of Object.entries(SETTING_INPUTS)) {
-  document.getElementById(id).addEventListener('input', e => { db.settings[key] = e.target.value; toolResult = null; saveDb(); renderData(); });
-}
-document.getElementById('searchBox').addEventListener('input', e => { db.ui.search = e.target.value; saveDb(); renderData(); });
+/** Boxes that update as you type: settings and the search box. */
+document.addEventListener('input', e => {
+  const el = e.target;
+  if (el.dataset.setting) { db.settings[el.dataset.setting] = el.value; toolResult = null; saveDb(); refresh(); return; }
+  if (el.dataset.ui === 'query') { db.ui.query = el.value; saveDb(); refresh(); }
+});
 
-// Drag and drop
-const dz = document.getElementById('dropZone');
-['dragenter', 'dragover'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.add('over'); }));
-['dragleave', 'drop'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.remove('over'); }));
-dz.addEventListener('drop', e => importFiles(e.dataTransfer.files));
-// Stop the browser from opening a file dropped outside the box.
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') { closeMenus(); const m = document.querySelector('#modalRoot [data-action="close-modal"]'); if (m) document.getElementById('modalRoot').innerHTML = ''; }
+});
+
+// Drop files anywhere on the page.
+let dragDepth = 0;
+window.addEventListener('dragenter', e => { if ([...(e.dataTransfer.types || [])].includes('Files')) { dragDepth++; document.body.classList.add('dragging'); } });
+window.addEventListener('dragleave', () => { dragDepth = Math.max(0, dragDepth - 1); if (!dragDepth) document.body.classList.remove('dragging'); });
 window.addEventListener('dragover', e => e.preventDefault());
-window.addEventListener('drop', e => e.preventDefault());
+window.addEventListener('drop', e => {
+  e.preventDefault(); dragDepth = 0; document.body.classList.remove('dragging');
+  if (e.dataTransfer.files && e.dataTransfer.files.length) importFiles(e.dataTransfer.files);
+});
 
 /* ==========================================================================
-   10. Backup files
+   10. Backups, theme, demo data, start
    ========================================================================== */
 
 function saveBackup() {
@@ -1757,19 +2193,148 @@ async function loadBackup(file) {
     if (Object.keys(db.accounts).length && !confirm('Replace everything currently in the dashboard with this backup?')) return;
     db = withDefaults(data);
     toolResult = null;
-    saveDb(); renderAll();
+    saveDb(); renderView();
     toast('Backup loaded.');
   } catch (e) {
     toast('Could not load backup: ' + e.message, true);
   }
 }
 
-/* ==========================================================================
-   11. Start
-   ========================================================================== */
+/** Theme: the user's choice is remembered; otherwise follow the computer's setting. */
+function currentTheme() { return document.documentElement.dataset.theme || 'light'; }
+function setTheme(t) {
+  document.documentElement.dataset.theme = t;
+  try { localStorage.setItem(THEME_KEY, t); } catch (e) { /* not saved; fine */ }
+}
+function initTheme() {
+  let t = null;
+  try { t = localStorage.getItem(THEME_KEY); } catch (e) { /* ignore */ }
+  if (!t) t = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  document.documentElement.dataset.theme = t;
+}
 
-renderAll();
-if (!storageOk) document.getElementById('storageWarning').classList.remove('hidden');
+/**
+ * Demo data. Real tickers with MADE-UP quantities, prices, changes, costs and
+ * dates. The positions are written out as Schwab-style CSV text and run through
+ * the same importer as real files (one regular-format account, one PCRA-format
+ * account), so the demo shows exactly what a real upload looks like.
+ * Purchase dates are counted back from today, so short/long term and the
+ * 30-day wash sale window always have examples.
+ */
+const DEMO_QUOTES = {
+  // symbol: [description, made-up price, made-up price change, asset type]
+  AAPL: ['APPLE INC', 212.40, 1.85, 'Equity'],
+  NVDA: ['NVIDIA CORP', 131.20, -2.60, 'Equity'],
+  MRNA: ['MODERNA INC', 36.75, 0.95, 'Equity'],
+  MSFT: ['MICROSOFT CORP', 428.10, 3.20, 'Equity'],
+  AMZN: ['AMAZON.COM INC', 186.50, -0.70, 'Equity'],
+  TSLA: ['TESLA INC', 238.90, -5.15, 'Equity'],
+  PFE:  ['PFIZER INC', 26.80, 0.12, 'Equity'],
+  GOOGL:['ALPHABET INC CLASS A', 167.30, 1.10, 'Equity'],
+  JPM:  ['JPMORGAN CHASE & CO', 198.60, 0.85, 'Equity'],
+  AMD:  ['ADVANCED MICRO DEVICES INC', 142.20, -1.95, 'Equity'],
+  KO:   ['COCA-COLA CO', 61.90, 0.20, 'Equity'],
+  COST: ['COSTCO WHOLESALE CORP', 905.00, 6.40, 'Equity'],
+  QQQ:  ['INVESCO QQQ TRUST', 482.50, 2.90, 'ETFs & Closed End Funds'],
+  VOO:  ['VANGUARD S&P 500 ETF', 503.80, 2.10, 'ETFs & Closed End Funds'],
+  VTI:  ['VANGUARD TOTAL STOCK MARKET ETF', 271.40, 1.05, 'ETFs & Closed End Funds'],
+  SCHD: ['SCHWAB US DIVIDEND EQUITY ETF', 27.35, 0.08, 'ETFs & Closed End Funds'],
+};
+
+/** Demo accounts: [account name, format, cash, holdings]. Holding = [symbol, [[qty, cost per share, days ago], ...], reinvest].
+ *  Lots are only given for taxable accounts; a holding with no days-ago shows "no lot info". */
+const DEMO_ACCOUNTS = [
+  ['Individual Brokerage ...101', 'regular', 4250.00, [
+    ['AAPL', [[80, 140.00, 1100], [40, 172.50, 120]], 'Yes'],
+    ['NVDA', [[150, 28.40, 800], [50, 118.00, 150]], 'No'],
+    ['MRNA', [[100, 121.00, 700], [50, 74.20, 240]], 'No'],
+    ['MSFT', [[40, 355.00, 560]], 'No'],
+    ['AMZN', [[60, 194.80, 210]], 'No'],
+    ['TSLA', [[20, 302.00, 620], [10, 241.50, 12]], 'No'],
+    ['PFE', [[300, 33.10, 900]], 'Yes'],
+    ['QQQ', [[25, 378.00, 1200]], 'Yes'],
+  ]],
+  ['Joint Account ...202', 'regular', 1820.00, [
+    ['VOO', [[50, 401.00, 1300]], 'Yes'],
+    ['AAPL', [[30, 229.00, 300]], 'No'],
+    ['GOOGL', [[45, 139.50, 640]], 'No'],
+    ['JPM', [[35, 168.00, 980]], 'Yes'],
+    ['AMD', [[50, 171.30, 180]], 'No'],
+    ['KO', [[100, null, null]], 'Yes'],
+  ]],
+  ['PCRA Trust ...303', 'pcra', 955.40, [
+    ['VOO', [[80, 352.00, null]], 'Yes'],
+    ['QQQ', [[40, 348.50, null]], 'Yes'],
+    ['SCHD', [[200, 25.10, null]], 'Yes'],
+    ['NVDA', [[60, 48.00, null]], 'No'],
+    ['MRNA', [[20, 152.00, null]], 'No'],
+  ]],
+  ['Roth IRA ...404', 'regular', 310.00, [
+    ['VTI', [[60, 201.00, null]], 'Yes'],
+    ['COST', [[10, 598.00, null]], 'No'],
+    ['AAPL', [[20, 151.00, null]], 'No'],
+  ]],
+];
+
+const csvQuote = v => '"' + String(v).replace(/"/g, '""') + '"';
+const money = n => (n < 0 ? '-$' : '$') + Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const pctText = n => n.toFixed(2) + '%';
+
+/** Build one account's positions file as Schwab-style CSV text. */
+function demoPositionsText(name, format, cash, holdings) {
+  const asOf = `4:00 PM ET, ${todayIso().replace(/-/g, '/')}`;
+  const rows = holdings.map(([sym, lots, reinvest]) => {
+    const [desc, price, chg, type] = DEMO_QUOTES[sym];
+    const qty = lots.reduce((t, l) => t + l[0], 0);
+    const cost = lots.reduce((t, l) => t + l[0] * (l[1] || 0), 0) || 0.6 * qty * price; // KO: no lots, made-up cost
+    const mv = qty * price, gain = mv - cost, chgPct = chg / (price - chg) * 100;
+    return { sym, desc, price, chg, chgPct, qty, mv, cost, gain, gainPct: gain / cost * 100, dayChg: qty * chg, reinvest, type };
+  });
+  const total = rows.reduce((t, r) => t + r.mv, 0) + cash;
+  if (format === 'pcra') {
+    // PCRA layout: tab separated, no Ratings or % of Acct columns.
+    const T = '\t';
+    const lines = [`Positions for account ${name} as of ${asOf}`,
+      ['Symbol', 'Description', 'Qty (Quantity)', 'Price', 'Price Chng $ (Price Change $)', 'Price Chng % (Price Change %)', 'Mkt Val (Market Value)', 'Day Chng $ (Day Change $)', 'Day Chng % (Day Change %)', 'Cost Basis', 'Gain $ (Gain/Loss $)', 'Gain % (Gain/Loss %)', 'Reinvest?', 'Reinvest Capital Gains?', 'Asset Type'].join(T)];
+    for (const r of rows) lines.push([r.sym, r.desc, r.qty.toLocaleString('en-US'), r.price.toFixed(2), r.chg.toFixed(2), pctText(r.chgPct), money(r.mv), money(r.dayChg), pctText(r.chgPct), money(r.cost), money(r.gain), pctText(r.gainPct), r.reinvest, 'N/A', r.type].join(T));
+    lines.push(['Cash & Cash Investments', '--', '--', '--', '--', '--', money(cash), '$0.00', '0%', '--', '--', '--', '--', '--', 'Cash and Money Market'].join(T));
+    return lines.join('\n');
+  }
+  const lines = [csvQuote(`Positions for account ${name} as of ${asOf}`), '',
+    ['Symbol', 'Description', 'Price Chng $ (Price Change $)', 'Price Chng % (Price Change %)', 'Price', 'Qty (Quantity)', 'Day Chng $ (Day Change $)', 'Day Chng % (Day Change %)', 'Mkt Val (Market Value)', 'Cost Basis', 'Gain $ (Gain/Loss $)', 'Gain % (Gain/Loss %)', 'Ratings', 'Reinvest?', 'Reinvest Capital Gains?', '% of Acct (% of Account)', 'Asset Type'].map(csvQuote).join(',')];
+  for (const r of rows) lines.push([r.sym, r.desc, r.chg.toFixed(2), pctText(r.chgPct), r.price.toFixed(2), r.qty.toLocaleString('en-US'), money(r.dayChg), pctText(r.chgPct), money(r.mv), money(r.cost), money(r.gain), pctText(r.gainPct), '--', r.reinvest, 'N/A', pctText(r.mv / total * 100), r.type].map(csvQuote).join(','));
+  lines.push(['Cash & Cash Investments', '--', '--', '--', '--', '--', '--', '--', money(cash), '--', '--', '--', '--', '--', '--', pctText(cash / total * 100), 'Cash and Money Market'].map(csvQuote).join(','));
+  return lines.join('\n');
+}
+
+function buildDemoDb() {
+  db = defaultDb();
+  for (const [name, format, cash, holdings] of DEMO_ACCOUNTS) {
+    const analysis = analyzeFile(demoPositionsText(name, format, cash, holdings), name + '.csv');
+    for (const sec of analysis.sections) importPositionsSection(sec, `demo-${format}.csv`);
+    // Lots with dates (taxable accounts only).
+    const lots = [];
+    for (const [sym, list] of holdings) {
+      for (const [qty, cps, daysAgo] of list) {
+        if (daysAgo === null || cps === null) continue;
+        lots.push({ symbol: sym, openDate: addDays(todayIso(), -daysAgo), qty, costBasis: qty * cps, term: null, washSale: '' });
+      }
+    }
+    if (lots.length) storeImportedLots(name, lots);
+  }
+  // A few things filled in so every feature has something to show.
+  Object.assign(db.settings, { stRate: '24', ltRate: '15', gainPct: 20, lossPct: 10 });
+  Object.assign(db.targets, { AAPL: 250, NVDA: 160, MRNA: 55, VOO: 550 });
+  const idx = allLotsIndex();
+  const nvdaOld = Object.values(idx).find(l => l.account === 'Individual Brokerage ...101' && l.symbol === 'NVDA' && l.qty === 150);
+  if (nvdaOld) db.sells[nvdaOld.id] = 100;
+  return db;
+}
+
+/* ---------- Start ---------- */
+initTheme();
+db = DEMO ? buildDemoDb() : loadDb();
+renderView();
 </script>
 </body>
 </html>
