@@ -2244,22 +2244,24 @@ const DEMO_QUOTES = {
 /** Demo accounts: [account name, format, cash, holdings]. Holding = [symbol, [[qty, cost per share, days ago], ...], reinvest].
  *  Lots are only given for taxable accounts; a holding with no days-ago shows "no lot info". */
 const DEMO_ACCOUNTS = [
+  // Most taxable tickers have several lots with a mix of gains and losses, short
+  // and long term, so the zero-net-gain tool and wash sale checks have examples.
   ['Individual Brokerage ...101', 'regular', 4250.00, [
-    ['AAPL', [[80, 140.00, 1100], [40, 172.50, 120]], 'Yes'],
-    ['NVDA', [[150, 28.40, 800], [50, 118.00, 150]], 'No'],
-    ['MRNA', [[100, 121.00, 700], [50, 74.20, 240]], 'No'],
-    ['MSFT', [[40, 355.00, 560]], 'No'],
-    ['AMZN', [[60, 194.80, 210]], 'No'],
-    ['TSLA', [[20, 302.00, 620], [10, 241.50, 12]], 'No'],
+    ['AAPL', [[60, 140.00, 1100], [40, 172.50, 120], [20, 235.00, 45]], 'Yes'],
+    ['NVDA', [[100, 28.40, 800], [50, 118.00, 150], [30, 152.00, 90], [20, 145.50, 25]], 'No'],
+    ['MRNA', [[100, 121.00, 700], [50, 74.20, 240], [30, 28.50, 400]], 'No'],
+    ['MSFT', [[25, 355.00, 560], [15, 445.00, 60]], 'No'],
+    ['AMZN', [[40, 194.80, 210], [20, 150.00, 700]], 'No'],
+    ['TSLA', [[20, 302.00, 620], [10, 241.50, 12], [15, 180.00, 500]], 'No'],
     ['PFE', [[300, 33.10, 900]], 'Yes'],
-    ['QQQ', [[25, 378.00, 1200]], 'Yes'],
+    ['QQQ', [[15, 378.00, 1200], [10, 505.00, 75]], 'Yes'],
   ]],
   ['Joint Account ...202', 'regular', 1820.00, [
     ['VOO', [[50, 401.00, 1300]], 'Yes'],
     ['AAPL', [[30, 229.00, 300]], 'No'],
-    ['GOOGL', [[45, 139.50, 640]], 'No'],
-    ['JPM', [[35, 168.00, 980]], 'Yes'],
-    ['AMD', [[50, 171.30, 180]], 'No'],
+    ['GOOGL', [[25, 139.50, 640], [20, 182.00, 100]], 'No'],
+    ['JPM', [[20, 168.00, 980], [15, 205.00, 50]], 'Yes'],
+    ['AMD', [[30, 171.30, 180], [20, 98.00, 900]], 'No'],
     ['KO', [[100, null, null]], 'Yes'],
   ]],
   ['PCRA Trust ...303', 'pcra', 955.40, [
@@ -2326,8 +2328,8 @@ function buildDemoDb() {
   Object.assign(db.settings, { stRate: '24', ltRate: '15', gainPct: 20, lossPct: 10 });
   Object.assign(db.targets, { AAPL: 250, NVDA: 160, MRNA: 55, VOO: 550 });
   const idx = allLotsIndex();
-  const nvdaOld = Object.values(idx).find(l => l.account === 'Individual Brokerage ...101' && l.symbol === 'NVDA' && l.qty === 150);
-  if (nvdaOld) db.sells[nvdaOld.id] = 100;
+  const nvdaOld = Object.values(idx).find(l => l.account === 'Individual Brokerage ...101' && l.symbol === 'NVDA' && l.qty === 100);
+  if (nvdaOld) db.sells[nvdaOld.id] = 60;
   return db;
 }
 
