@@ -19,11 +19,12 @@
   See README.md for the full guide.
 
   Code map:
-    1. Constants, storage, demo switch     6. Lots, sell plan and tax math
-    2. Helpers (numbers, dates, format)    7. Filtering and table rows
-    3. CSV reading                         8. Rendering (views and regions)
-    4. Importing                           9. Events
-    5. "Which column is which" dialog     10. Backups, theme, demo data, start
+    1. Constants, storage, demo switch     7. Filtering and table rows
+    2. Helpers (numbers, dates, format)    8. Sectors, share of total, value over time
+    3. CSV reading                         9. Rendering (views and regions)
+    4. Importing                          10. Events
+    5. "Which column is which" dialog     11. Backups, theme, demo data, start
+    6. Lots, sell plan and tax math
 -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -41,6 +42,7 @@
     --warn: #8a5300; --warn-bg: #fff7e8; --warn-border: #f5dfb3;
     --info-bg: #f2f6ff;
     --st: #9a5b00; --st-bg: #fff3e0; --lt: #1f4fa3; --lt-bg: #e8f0ff; --ta: #5b3a99; --ta-bg: #f1ebfb;
+    --series: #2e5bda; --series-item: #6c87e4; --series-quiet: #838da0;   /* chart bars and line */
     --shadow-sm: 0 1px 2px rgba(16,24,40,.06);
     --shadow-md: 0 8px 24px rgba(16,24,40,.12);
     --radius: 12px; --radius-sm: 8px;
@@ -57,6 +59,7 @@
     --warn: #ffc874; --warn-bg: rgba(255,183,77,.10); --warn-border: rgba(255,183,77,.28);
     --info-bg: rgba(125,155,255,.08);
     --st: #ffbf66; --st-bg: rgba(255,170,60,.14); --lt: #9cbcff; --lt-bg: rgba(125,155,255,.16); --ta: #c9b0ff; --ta-bg: rgba(170,130,255,.15);
+    --series: #6b8cff; --series-item: #5570cc; --series-quiet: #6f7a8f;
     --shadow-sm: 0 1px 2px rgba(0,0,0,.4);
     --shadow-md: 0 10px 30px rgba(0,0,0,.5);
   }
@@ -153,6 +156,8 @@
   .badge.lt { background: var(--lt-bg); color: var(--lt); }
   .badge.ta { background: var(--ta-bg); color: var(--ta); }
   .badge.w { background: var(--loss-bg); color: var(--loss); }
+  .badge.near { background: var(--lt-bg); color: var(--lt); }
+  .badge.hit { background: var(--gain-bg); color: var(--gain); }
   .pill { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--accent); color: var(--on-accent); font-size: 11px; font-weight: 700; }
 
   /* Menus (built on <details>) */
@@ -176,7 +181,7 @@
   .brand .name { font-weight: 700; font-size: 16px; white-space: nowrap; }
   .brand .asof { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .nav { display: flex; gap: 2px; margin-left: 8px; }
-  .nav-item { display: inline-flex; align-items: center; gap: 7px; height: 36px; padding: 0 12px; border: 0; background: transparent; border-radius: 8px; cursor: pointer; color: var(--text-2); font-weight: 500; }
+  .nav-item { display: inline-flex; align-items: center; gap: 7px; height: 36px; padding: 0 12px; border: 0; background: transparent; border-radius: 8px; cursor: pointer; color: var(--text-2); font-weight: 500; white-space: nowrap; }
   .nav-item:hover { background: var(--surface-3); color: var(--text); }
   .nav-item.on { background: var(--accent-soft); color: var(--accent); }
   .top-actions { margin-left: auto; display: flex; align-items: center; gap: 6px; }
@@ -190,7 +195,7 @@
 
   /* ---------- Cards and layout ---------- */
   .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-sm); }
-  .card + .card { margin-top: 16px; }
+  .card + .card, .card + .kpis { margin-top: 16px; }
   .card-pad { padding: 16px 18px; }
   .card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 18px; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
   .card-head .sub { font-size: 12px; color: var(--muted); font-weight: 400; }
@@ -251,6 +256,68 @@
   input.qty-in { width: 100px; height: 30px; text-align: right; }
   .of { font-size: 12px; color: var(--muted); margin-left: 4px; }
   .empty { padding: 36px 18px; text-align: center; color: var(--muted); }
+  .empty.compact { padding: 16px 18px; text-align: left; }
+
+  /* ---------- Portfolio: share of total ----------
+     A list of lines: arrow, name, bar, percent, value. Column widths never depend on a
+     line's text, so all bars have the same scale. */
+  .mix ul { list-style: none; margin: 0; padding: 0; }
+  .mix > ul > li { border-bottom: 1px solid var(--border); }
+  .mix-row { display: grid; grid-template-columns: 16px minmax(165px, 1fr) minmax(0, 2.4fr) 58px 112px; gap: 2px 14px; align-items: center; width: 100%; padding: 8px 18px; font-size: 13px; text-align: left; }
+  button.mix-row { border: 0; background: transparent; cursor: pointer; }
+  button.mix-row:hover { background: var(--surface-2); }
+  button.mix-row:focus-visible { outline-offset: -2px; }
+  .mix-chev { display: inline-flex; color: var(--muted); }
+  .mix-name { min-width: 0; }
+  .mix-name b, .mix-name .sub { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mix-name b { font-weight: 650; }
+  .mix-name .sub { font-size: 12px; color: var(--muted); }
+  .mix-bar { display: flex; align-items: center; height: 26px; }
+  .bar { height: 12px; min-width: 2px; border-radius: 0 4px 4px 0; background: var(--series); }
+  .bar.item { height: 8px; background: var(--series-item); }
+  .bar.quiet { background: var(--series-quiet); }
+  [data-mix]:hover .bar { filter: brightness(1.12); }
+  .mix-pct, .mix-val { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .mix-pct { font-weight: 600; }
+  .mix-val { color: var(--text-2); }
+  .mix-item { background: var(--surface-2); padding-top: 5px; padding-bottom: 5px; }
+  .mix-item .mix-name b, .mix-item .mix-pct { font-weight: 500; }
+  .mix-pick { grid-column: 2 / 4; grid-row: 2; padding: 2px 0 4px; }   /* box to pick a ticker's sector, on a line of its own */
+  .mix-pick select { width: 100%; max-width: 280px; height: 30px; font-size: 12px; }
+  .mix-total { background: var(--surface-2); font-weight: 600; border-radius: 0 0 var(--radius) var(--radius); }
+  .mix-total .mix-val { color: var(--text); }
+  /* With enough room, By sector has one more column for that box, between the bars and the numbers. */
+  @media (min-width: 1001px) {
+    .mix.by-sector .mix-row { grid-template-columns: 16px minmax(165px, 1fr) minmax(0, 2fr) 212px 58px 112px; }
+    .mix.by-sector .mix-pick { grid-column: 4; grid-row: 1; padding: 0; }
+    .mix.by-sector .mix-pct { grid-column: 5; grid-row: 1; }
+    .mix.by-sector .mix-val { grid-column: 6; grid-row: 1; }
+  }
+
+  /* ---------- Portfolio: value over time ---------- */
+  .chart { height: 280px; overflow: hidden; cursor: crosshair; touch-action: pan-y; border-radius: var(--radius-sm); }
+  .chart:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+  .chart svg { display: block; }
+  .chart .grid { stroke: var(--border); }
+  .chart .axis { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .chart .line { fill: none; stroke: var(--series); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+  .chart .dot { fill: var(--series); stroke: var(--surface); stroke-width: 2; }
+  .chart .cross { stroke: var(--muted); }
+  .chart .end { fill: var(--text); font-size: 12px; font-weight: 600; paint-order: stroke; stroke: var(--surface); stroke-width: 4px; stroke-linejoin: round; }
+  .hist-table { max-height: 380px; overflow-y: auto; border-top: 1px solid var(--border); }
+
+  /* Readout next to the pointer */
+  .tip { position: fixed; left: 0; top: 0; z-index: 75; pointer-events: none; max-width: min(320px, calc(100vw - 16px)); padding: 8px 12px; background: var(--surface); border: 1px solid var(--border-strong); border-radius: 10px; box-shadow: var(--shadow-md); font-size: 12px; }
+  .tip-title, .tip-label { color: var(--muted); }
+  .tip-value { font-size: 15px; font-weight: 650; }
+  .tip-row { display: flex; justify-content: space-between; gap: 16px; margin-top: 3px; }
+  .tip-num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+  /* ---------- Targets ---------- */
+  .inline-field { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-2); }
+  .inline-field input[type=number] { width: 68px; height: 30px; text-align: right; }
+  .filter-note { margin-bottom: 16px; justify-content: space-between; }
+  #targetsRegion { overflow-anchor: none; }   /* refreshKeepingFocus keeps the box you type in at the same place */
 
   /* ---------- Alerts ---------- */
   .alert { border-radius: var(--radius-sm); padding: 10px 12px; font-size: 13px; }
@@ -310,12 +377,31 @@
   .help ol, .help ul { padding-left: 20px; margin: 6px 0 14px; }
   .help li { margin: 4px 0; }
 
+  /* ---------- Medium windows: the price date goes under the title, there is no room next to it ---------- */
+  @media (min-width: 1101px) and (max-width: 1240px) {
+    .brand { flex-direction: column; align-items: flex-start; gap: 0; line-height: 1.3; }
+    .brand .asof { max-width: 100%; }
+  }
+
   /* ---------- Tablet ---------- */
   @media (max-width: 1100px) {
-    .split { grid-template-columns: 1fr; }
+    .split { grid-template-columns: minmax(0, 1fr); }
     .sticky-side { position: static; }
     .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .brand .asof { display: none; }
+  }
+  /* Small windows and tablets: five tabs only fit next to the title without their icons, */
+  @media (min-width: 761px) and (max-width: 1040px) {
+    .nav-item svg.i { display: none; }
+  }
+  /* and in the smallest ones only with less space and an icon-only Upload button. */
+  @media (min-width: 761px) and (max-width: 930px) {
+    .topbar-inner { gap: 10px; }
+    .brand .name { font-size: 15px; overflow: hidden; text-overflow: ellipsis; }
+    .nav { margin-left: 0; gap: 0; }
+    .nav-item { padding: 0 8px; }
+    .top-actions .btn.primary span { display: none; }
+    .top-actions .btn.primary { width: 34px; padding: 0; }
   }
 
   /* ---------- Phone ---------- */
@@ -334,13 +420,24 @@
     .demo-banner .inner { padding: 8px 14px; }
     .toolbar { gap: 8px; }
     .toolbar .chips { flex-basis: 100%; }
-    .toolbar-right { width: 100%; }
+    .toolbar-right, .toolbar > .seg { width: 100%; }
+    .toolbar > .seg button { flex: 1; }
+    /* Share list: name and percent on the first line, bar and value under it */
+    .mix-row { grid-template-columns: 16px minmax(0, 1fr) 108px; padding-left: 14px; padding-right: 14px; }
+    .mix-name b { white-space: normal; }
+    .mix-bar { grid-column: 2; grid-row: 2; height: 14px; }
+    .mix-pct { grid-column: 3; grid-row: 1; }
+    .mix-val { grid-column: 3; grid-row: 2; }
+    .mix-pick { grid-column: 2 / -1; grid-row: 3; }
+    .mix-pick select { max-width: none; }
+    .chart { height: 220px; }
     .search { flex: 1; }
     .search input { width: 100%; }
-    .kpi .value { font-size: 18px; }
+    /* 18px, or smaller when the number would be cut off: card width divided by its length (--n) */
+    .kpi .value { font-size: min(18px, calc((50vw - 52px) / (var(--n) * 0.59))); }
     .grid-form { grid-template-columns: 1fr 1fr; }
     .steps { grid-template-columns: 1fr; }
-    .card-head, .card-body { padding-left: 14px; padding-right: 14px; }
+    .card-head, .card-body, details.section > summary, details.section > .section-body { padding-left: 14px; padding-right: 14px; }
     .acct { grid-template-columns: 1fr auto; padding: 12px 14px; }
     .menu-panel.wide { position: fixed; left: 12px; right: 12px; top: auto; bottom: calc(80px + env(safe-area-inset-bottom)); min-width: 0; }
 
@@ -388,6 +485,7 @@
     </div>
     <nav class="nav" id="nav" aria-label="Sections">
       <button class="nav-item" data-tab="positions"><svg class="i" viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/></svg><span>Positions</span></button>
+      <button class="nav-item" data-tab="portfolio"><svg class="i" viewBox="0 0 24 24"><path d="M20.5 15.5A9 9 0 1 1 8.5 3.7"/><path d="M21 11.5A8.5 8.5 0 0 0 12.5 3v8.5z"/></svg><span>Portfolio</span></button>
       <button class="nav-item" data-tab="sell"><svg class="i" viewBox="0 0 24 24"><path d="M6 2h12l2 6H4z"/><path d="M4 8v13h16V8"/><path d="M9 13h6"/></svg><span>Sell plan</span><span class="pill hidden" id="sellBadge"></span></button>
       <button class="nav-item" data-tab="targets"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></svg><span>Targets</span></button>
       <button class="nav-item" data-tab="accounts"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18"/></svg><span>Accounts</span></button>
@@ -408,6 +506,7 @@
 <input type="file" id="fileInput" accept=".csv,.txt,.tsv,text/csv,text/plain" multiple class="hidden">
 <input type="file" id="backupInput" accept=".json,application/json" class="hidden">
 <div id="toasts" aria-live="polite"></div>
+<div id="tip" class="tip hidden" role="status"></div>
 <div id="modalRoot"></div>
 
 <script>
@@ -417,7 +516,6 @@
    1. Constants, storage, demo switch
    ========================================================================== */
 
-/** Demo mode: dashboard.html?demo. Made-up data, nothing saved. */
 /** Served from a website (http/https, such as GitHub Pages) rather than opened
  *  from a file on this computer (file://). A website copy's code could be changed
  *  later by whoever controls the site, so it never takes real files: it only
@@ -463,6 +561,7 @@ const FIELDS = {
   reinvestCG:   ['reinvest capital gains?', 'reinvest capital gains'],
   pctAcct:      ['% of acct', '% of account'],
   assetType:    ['asset type', 'security type'],
+  sector:       ['sector', 'gics sector'],
   openDate:     ['open date', 'date acquired', 'acquired', 'acquisition date', 'trade date', 'opened', 'purchase date', 'date opened'],
   term:         ['holding period', 'term', 'short/long term', 'st/lt', 'short term/long term'],
   washSale:     ['wash sale', 'wash sale?', 'wash sale indicator', 'disallowed loss'],
@@ -475,7 +574,7 @@ const FIELD_LABELS = {
   dayChg: 'Day change $', dayChgPct: 'Day change %', costBasis: 'Cost basis (total)',
   costPerShare: 'Cost per share', gain: 'Gain $', gainPct: 'Gain %', ratings: 'Ratings',
   reinvest: 'Reinvest?', reinvestCG: 'Reinvest capital gains?', pctAcct: '% of account',
-  assetType: 'Asset type', openDate: 'Open date', term: 'Short/long term', washSale: 'Wash sale',
+  assetType: 'Asset type', sector: 'Sector', openDate: 'Open date', term: 'Short/long term', washSale: 'Wash sale',
 };
 
 /** Name hints for retirement accounts, where selling triggers no capital gains tax.
@@ -489,14 +588,16 @@ function defaultDb() {
     lots: {},       // "account||symbol" -> [ { id, openDate, qty, costBasis, term, washSale, source } ]
     restDates: {},  // "account||symbol" -> open date typed in for shares that have no lot info
     targets: {},    // symbol -> target price
+    sectors: {},    // symbol -> sector picked by hand (wins over the file and the built-in list)
+    history: {},    // account -> { "YYYY-MM-DD": total value }, one entry per file date
     sells: {},      // lot id -> quantity to sell
-    settings: { gainPct: 20, lossPct: 10, stRate: '', ltRate: '', saleDate: '', otherST: '', otherLT: '', lossLimit: 3000, fractional: false, combine: false },
-    ui: { accounts: [], query: '', tab: 'positions', sortKey: 'mktVal', sortDir: -1, expanded: {}, columns: null, toolMode: 'ticker' },
+    settings: { gainPct: 20, lossPct: 10, stRate: '', ltRate: '', saleDate: '', otherST: '', otherLT: '', lossLimit: 3000, fractional: false, combine: false, nearPct: 5 },
+    ui: { accounts: [], query: '', tab: 'positions', sortKey: 'mktVal', sortDir: -1, expanded: {}, columns: null, toolMode: 'ticker', portMode: 'ticker', openMix: {} },
   };
 }
 
 let storageOk = true;
-let db = defaultDb();   // replaced at start-up (section 10)
+let db = defaultDb();   // replaced at start-up (section 11)
 
 function loadDb() {
   try {
@@ -513,7 +614,10 @@ function withDefaults(o) {
   const d = defaultDb();
   const ui = { ...d.ui, ...(o.ui || {}), expanded: (o.ui && o.ui.expanded) || {} };
   if (ui.tab === 'help') ui.tab = 'positions';
-  return { ...d, ...o, settings: { ...d.settings, ...(o.settings || {}) }, ui };
+  const full = { ...d, ...o, settings: { ...d.settings, ...(o.settings || {}) }, ui };
+  // Saved before value over time existed: start it with the files already loaded.
+  if (!o.history) for (const a of Object.values(full.accounts)) recordValue(full, a);
+  return full;
 }
 
 /** Save to the browser. Demo mode never saves. */
@@ -578,7 +682,8 @@ function parseDate(v) {
 
 function utc(iso) { const [y, m, d] = iso.split('-').map(Number); return Date.UTC(y, m - 1, d); }
 function addDays(iso, n) { const t = new Date(utc(iso) + n * 86400000); return isoDate(t.getUTCFullYear(), t.getUTCMonth() + 1, t.getUTCDate()); }
-function todayIso() { const t = new Date(); return isoDate(t.getFullYear(), t.getMonth() + 1, t.getDate()); }
+function dateIso(t) { return isoDate(t.getFullYear(), t.getMonth() + 1, t.getDate()); }   // a Date in this computer's time zone
+function todayIso() { return dateIso(new Date()); }
 function saleDate() { return parseDate(db.settings.saleDate) || todayIso(); }
 
 /** Long-term means held MORE than one year: the sale date is after the
@@ -772,9 +877,13 @@ function analyzeFile(text, fileName) {
 function guessTaxable(name) { return !TAX_ADVANTAGED_HINT.test(name); }
 function fileBaseName(fileName) { return String(fileName || 'Account').replace(/\.[^.]+$/, ''); }
 
-/** Turn a positions section into an account. Replaces that account's earlier positions. */
+/** Account a positions section belongs to. */
+function accountNameOf(sec, fileName) { return (sec.account || fileBaseName(fileName)).trim(); }
+
+/** Turn a positions section into an account. Replaces that account's earlier positions, unless the
+ *  file is older than what is loaded: then only its total is saved, for value over time. */
 function importPositionsSection(sec, fileName) {
-  const name = (sec.account || fileBaseName(fileName)).trim();
+  const name = accountNameOf(sec, fileName);
   const bySymbol = {};
   const datedLots = [];
   let cash = null;
@@ -804,6 +913,7 @@ function importPositionsSection(sec, fileName) {
       reinvestCG: cleanText(get('reinvestCG')),
       pctAcct: num(get('pctAcct')),
       assetType: cleanText(get('assetType')),
+      sector: cleanText(get('sector')),
     };
     const cps = num(get('costPerShare'));
     if (rec.costBasis === null && cps !== null && rec.qty !== null) rec.costBasis = cps * rec.qty;
@@ -831,11 +941,18 @@ function importPositionsSection(sec, fileName) {
   }
 
   const old = db.accounts[name];
-  db.accounts[name] = {
+  const acct = {
     name, asOf: sec.asOf || '', cash, file: fileName, importedAt: new Date().toISOString(),
     taxable: old ? old.taxable : guessTaxable(name),
     positions: Object.values(bySymbol),
   };
+  if (old && isOlderFile(acct.asOf, old.asOf)) {
+    const otherDay = asOfParts(acct.asOf).date !== asOfParts(old.asOf).date;
+    if (otherDay) recordValue(db, acct);
+    return { name, older: acct.asOf, saved: otherDay };
+  }
+  db.accounts[name] = acct;
+  recordValue(db, acct);
 
   if (datedLots.length) storeImportedLots(name, datedLots);
   return { name, count: Object.keys(bySymbol).length, lots: datedLots.length };
@@ -975,9 +1092,22 @@ async function importLotsSection(sec, analysis) {
   return applyMappingAnswer(answer, analysis);
 }
 
+/** Import the positions files of one account, newest first, so the older ones only add their
+ *  date to value over time. Returns the lines of text that say what happened. */
+function importAccountFiles(files) {
+  // A file with no date counts as today, one with no time as the end of its day.
+  const moment = f => { const t = asOfParts(f.sec.asOf); return `${t.date || todayIso()} ${String(t.minutes === null ? 1440 : t.minutes).padStart(4, '0')}`; };
+  const results = [...files].sort((x, y) => moment(y).localeCompare(moment(x))).map(f => importPositionsSection(f.sec, f.fileName));
+  const older = results.filter(r => r.older && r.saved);
+  if (older.length < 2) return results.map(r => describeImport(r));
+  return [...results.filter(r => !older.includes(r)).map(r => describeImport(r)),
+    `${older[0].name}: ${older.length} older files, only their totals were added to value over time`];
+}
+
 /** One line of text describing what a file import did (or null). */
 function describeImport(r, fileName) {
   if (!r) return null;
+  if (r.older) return `${r.name}: this file (${r.older}) is older than what's loaded, so ${r.saved ? 'only its total was added to value over time' : 'nothing changed'}`;
   if (r.count !== undefined) return `${r.name}: ${plural(r.count, 'position')}${r.lots ? `, ${plural(r.lots, 'dated lot')}` : ''}`;
   let msg = `${fileName}: ${plural(r.lotsImported, 'lot')}`;
   if (r.skipped) msg += ` (${r.skipped} skipped, no matching account or ticker)`;
@@ -1001,15 +1131,18 @@ async function importFiles(fileList) {
     }
   }
 
-  // Pass 1: positions sections (a positions export with dates also counts).
+  // Pass 1: positions sections (a positions export with dates also counts), account by account.
+  const byAccount = new Map();
   for (const a of analyses) {
     for (const sec of a.sections) {
       if (sec.type === 'positions' || (sec.type === 'lots' && sec.isPositionsExport && sec.map.symbol !== undefined)) {
-        lines.push(describeImport(importPositionsSection(sec, a.fileName), a.fileName));
+        const name = accountNameOf(sec, a.fileName);
+        byAccount.set(name, [...(byAccount.get(name) || []), { sec, fileName: a.fileName }]);
         sec.done = true;
       }
     }
   }
+  for (const files of byAccount.values()) lines.push(...importAccountFiles(files));
   // Pass 2: lot sections, then files we could not read on our own.
   for (const a of analyses) {
     if (a.sections.length === 0) {
@@ -1026,6 +1159,7 @@ async function importFiles(fileList) {
   pruneSells();
   saveDb();
   const done = lines.filter(Boolean);
+  if (done.length > 8) done.splice(7, done.length, `and ${done.length - 7} more`);
   if (done.length) toast('Loaded\n' + done.map(l => '• ' + l).join('\n'));
   renderView();
 }
@@ -1051,7 +1185,7 @@ function openMappingModal(analysis, sec, opts) {
     function neededFields() {
       return type === 'lots'
         ? ['symbol', 'openDate', 'qty', 'costBasis', 'costPerShare', 'term', 'washSale']
-        : ['symbol', 'description', 'qty', 'price', 'mktVal', 'costBasis', 'gain', 'gainPct', 'dayChg', 'assetType', 'reinvest'];
+        : ['symbol', 'description', 'qty', 'price', 'mktVal', 'costBasis', 'gain', 'gainPct', 'dayChg', 'assetType', 'sector', 'reinvest'];
     }
 
     function draw() {
@@ -1506,7 +1640,223 @@ function highlightClass(gainPct) {
 }
 
 /* ==========================================================================
-   8. Rendering
+   8. Sectors, share of total and value over time
+   ========================================================================== */
+
+/** Groups in the By sector view that are not sectors. They get a grey bar. */
+const FUNDS = 'Funds & ETFs', BONDS = 'Bonds', CASH = 'Cash', NOT_SET = 'Not set';
+
+/**
+ * Sectors of about 1,100 US companies, so many stocks need no setup. Most mid-size and very
+ * small companies are not on it. Tickers and sectors only, put together from two sources:
+ * - S&P 500: npm package @benjaminjzhang/sp500-financials, 2026-12-21 (CC BY 4.0).
+ * - S&P 600 and a few former S&P 500 companies: PyPI package pytickersymbols 1.17.10,
+ *   March 2026 (MIT, Copyright (c) 2023 portfolio+).
+ * They agreed on 462 of the 464 S&P 500 tickers they could be compared on; the newer source
+ * is used for the other two. Sectors can change over time, so a pick made in the dashboard,
+ * or a Sector column in a file, always wins over this list.
+ */
+const SECTOR_LIST = {
+  'Communication Services': `ANGI APP CABO CARG CARS CCOI CHTR CMCSA CNK DIS DV EA ECHO FOX FOXA GOGO GOOG GOOGL IAC IRDM LUMN LYV META MSGS MTCH NFLX NWS NWSA OMC PSKY QNST RDDT SHEN SKYD SSTK T TDS
+    TGNA TKO TMUS TRIP TTD TTWO UNIT VSNT VZ WBD WLY YELP ZD`,
+  'Consumer Discretionary': `AAP ABG ABNB ADNT ADT AEO AMZN APTV ASO ATGE AXL AZO BBY BJRI BKE BKNG BLMN BOOT CAKE CBRL CCL CCS CMG CRI CVCO CVNA CZR DAN DASH DECK DFH DHI DORM DPZ DRI EAT EBAY ETD
+    ETSY EXPE EYE F FOXF FTDR FUN GDEN GIII GM GOLF GPC GPI GRBK GRMN HAS HD HLT HZO IBP KMX KSS KTB LCII LEG LEN LGIH LKQ LOW LRN LULU LVS LZB MAR MATW MCD MCRI MCW MGM MHK
+    MHO MNRO MODG MTH NCLH NKE NVR NWL ORLY OSW OXM PATK PENN PHIN PHM PLAY POOL PRDO PRKS PRSU PZZA RCL RL ROST RRR SABR SAH SBH SBUX SCHL SHAK SHOO SIG SKY SMP SN SONO STRA
+    THRM TJX TPH TPR TSCO TSLA UA UAA ULTA UPBD URBN VAC VSCO WEN WGO WINA WSM WWW WYNN XPEL YUM`,
+  'Consumer Staples': `ADM ANDE BF.B BG CAG CALM CASY CENT CENTA CHD CHEF CL CLX COST CPB DG DLTR EL ENR EPC FDP FIZZ FRPT GIS GO HRL HSY IPAR JBSS JJSF KDP KHC KMB KO KR KVUE LW MDLZ MKC MNST
+    MO PEP PG PM PSMT REYN SJM SMPL STZ SYY TAP TGT TR TSN UNFI UVV VITL VYLR WDFC WMT`,
+  'Energy': `AESI APA AROC BKR BTU CLB CNR COP CRC CRGY CRK CTRA CVI CVX DVN EOG EQT EXE FANG HAL HLX HP INSW INVX KGS KMI KNTK LBRT LPG MGY MPC NE NOG OII OKE OXY PARR PSX PTEN RES
+    REX SLB SM TALO TDW TPL TRGP VLO VTOL WHD WKC WMB XOM`,
+  'Financials': `AAMI ABCB ABR ACGL ACT AFL AGO AIG AIZ AJG ALL ALRM AMP AMSF AON APAM APO ARES AUB AX AXP BAC BANC BANF BANR BBT BEN BFH BGC BK BKU BLK BNY BOH BRK.B BRO BX BXMT C CASH
+    CATY CB CBOE CBU CFFN CFG CHCO CINF CME CNS COF COIN CPAY CPF CUBI CVBF DCOM DFIN ECPG EFC EG EGBN EIG ENVA ERIE EVTC EZPW FBK FBNC FBP FCF FDS FFBC FHB FIBK FIS FISV
+    FITB FULT GL GNW GPN GS GSHD HAFC HASI HBAN HCI HIG HMN HOOD HOPE HTH IBKR ICE INDB IVZ JKHY JPM JXN KEY KKR KREF L LKFN LNC MA MBIN MC MCO MCY MET MKTX MRSH MS MSCI MTB
+    NATL NAVI NBHC NBTB NDAQ NMIH NTRS NWBI OFG PAYO PFBC PFG PFS PGR PIPR PJT PLMR PNC PRA PRAA PRG PRK PRU PYPL RDN RF RJF RKT RNST SAFT SBCF SBSI SCHW SEZL SFBS SFNC SNEX
+    SPGI SPNT STBA STC STEL STEP STT SYF TBBK TFC TFIN TMP TRMK TROW TRST TRUP TRV TWO UCB UFCS USB V VCTR VIRT VRTS WABC WAFD WD WFC WRB WRLD WSFS WT WTW WU XYZ`,
+  'Health Care': `A ABBV ABT ACAD ACHC ADMA ADUS AHCO ALGN ALKS AMGN AMN AMPH AMRX ANIP AORT APLS ASTH AVNS AZTA BAX BDX BIIB BLFS BMY BSX BTSG CAH CERT CI CNC CNMD COLL CON COO COR CORT
+    CPRX CRL CRVL CTKB CVS DGX DHR DVA DXCM ELV EMBC ENOV EW FTRE GEHC GILD GKOS HCA HFWA HOLX HRMY HSIC HSTM HUM IART ICUI IDXX ILMN INCY INDV INSP INVA IQV ISRG ITGR JNJ
+    KRYS LGND LH LLY LMAT MCK MD MDT MMSI MOH MRK MRNA MTD MYGN NEO NEOG NHC OGN OMCL PAHC PBH PCRX PFE PGNY PODD PRGO PRVA PTCT PTGX QDEL RCUS RDNT REGN RMD RVTY SDGR SEM
+    SOLV SRPT STAA STE SUPN SYK TECH TFX TGTX TMDX TMO TNDM UFPT UHS UNH USPH VCEL VCYT VEEV VIR VRTX VTRS WAT WAY WST XNCR ZBH ZTS`,
+  'Industrials': `ABM ACA ADP AIN AIR AL ALG ALGT ALLE AME AMTM AMWD AOS APOG ARCB ASTE AWI AXON AZZ BA BCC BE BLDR BR BRC CARR CAT CHRW CMI CPRT CSGS CSW CSX CTAS CWST CXW DAL DD DE DLX
+    DNOW DOV DXPE ECG EFX EME EMR EPAC ESE ETN EXPD FAST FDX FDXF FELE FERG FIX FSS FTV FWRD GBX GD GE GEO GEV GFF GNRC GTES GVA GWW HAYW HCSG HII HNI HON HONA HTLD HTZ HUBB
+    HUBG HWM IEX IIIN IR ITW J JBHT JBLU JBTM JCI KAI KFY KMT LDOS LHX LII LMT LQDT LUV LZ MAN MAS MATX MBC MLKN MMM MOG.A MRCY MRTN MWA MYRG NDSN NOC NPK NPO NSC NSIT NSP
+    NVRI NX ODFL OPLN OTIS PAYC PAYX PBI PCAR PH PNR POWL PRIM PRLB PWR REZI RHI ROCK ROK ROL RSG RTX RUN RUSHA RXO SKYW SNA SNCY SNDR SWK SXI TDG TILE TNC TRN TT TXT UAL
+    UBER UNF UNP UPS UPWK URI VICR VLTO VRRM VRSK VRT VSTS WAB WERN WM WOR WSC XYL ZWS`,
+  'Information Technology': `AAPL ACIW ACLS ACMR ACN ADBE ADEA ADI ADSK AGYS AKAM AMAT AMD ANET AOSL APH ARLO ATEN AVGO BHE BL BMI BOX CALX CDNS CDW CIEN CLSK CNXN COHR COHU CRM CRSR CRWD CSCO CTS
+    CTSH CXM DDOG DELL DGII DIOD DOCN DXC ENPH EPAM EXTR FFIV FICO FLEX FORM FSLR FTNT GDDY GDYN GEN GLW HLIT HPE HPQ IBM ICHR IDCC INTC INTU IT ITRI JBL KEYS KLAC KLIC KN
+    LITE LRCX MARA MCHP MIR MPWR MRVL MSFT MSI MU MXL NABL NOW NTAP NTCT NVDA NXPI OKTA ON ORCL OSIS P PANW PDFS PENG PI PLAB PLTR PLUS PLXS POWI PRGS PTC Q QCOM QRVO QTWO
+    RAL RAMP RNG ROG ROP SANM SCSC SEDG SITM SMCI SMTC SNDK SNPS SPSC STX SWKS TDC TDY TEL TER TRMB TWLO TXN TYL UCTT VECO VIAV VRSN VSAT VSH VYX WDAY WDC YOU ZBRA`,
+  'Materials': `ALB AMCR AMR APD AVY BALL BCPC CC CE CENX CF CRH CTVA DOW ECL EMN ESI FCX FMC FUL HCC HWKN IFF IOSP IP KALU KOP KWR LIN LNN LYB MLM MOS MTRN MTUS MTX NEM NGVT NUE OI PKG
+    PPG SCL SEE SHW SLVM SOLS STLD SW SXC SXT TWI VMC WS`,
+  'Real Estate': `AAT ADAM AHH AKR ALEX AMT APLE ARE ARI ARR AVB BFS BXP CBRE CCI CPT CSGP CSR CTRE CURB CWK DEA DEI DLR DOC DRH EPRT EQIX ESS EXPI EXR FBRT FCPT FRT GNL GTY HIW HST IIPR
+    INN INVH IRM JBGS JOE KIM KW LTC LXP MAA MAC MMI MPT MRP NXRT O OUT PEB PECO PLD PMT PSA REG RHP RWT SAFE SBAC SHO SKT SLG SPG TRNO UDR UE UHT VICI VMRK VRE VTR WELL WSR
+    WY XHR`,
+  'Utilities': `AEE AEP AES ATO AVA AWK AWR CEG CMS CNP CPK CWEN CWEN.A CWT D DTE DUK ED EIX ES ETR EVRG EXC FE HE HTO LNT MDU MGEE MSEX NEE NI NRG NWN OTTR PCG PEG PNW PPL SO SRE UTL
+    VST WEC XEL`,
+};
+
+/** The 11 standard sectors, in alphabetical order. */
+const SECTORS = Object.keys(SECTOR_LIST);
+
+/** Ticker -> sector. "BRK.B" is also kept as "BRK", so every share class is found. */
+const SECTOR_OF = new Map();
+for (const [sector, tickers] of Object.entries(SECTOR_LIST)) {
+  for (const t of tickers.split(/\s+/)) {
+    SECTOR_OF.set(t, sector);
+    const company = t.split('.')[0];
+    if (!SECTOR_OF.has(company)) SECTOR_OF.set(company, sector);
+  }
+}
+
+/** Kind of investment, from Schwab's "Asset Type" (or "Security Type") text. */
+function assetKind(text) {
+  const t = norm(text);
+  if (/cash|money market|^mmf$/.test(t)) return 'cash';
+  if (/option|^(call|put)$/.test(t)) return 'option';
+  if (/etf|fund|^mf$/.test(t)) return 'fund';
+  if (/fixed income|bond|^bnd$|treasur|certificate/.test(t)) return 'bond';
+  return 'stock';
+}
+
+/** A sector name from a file's Sector column. Returns null when it isn't one of the 11. */
+function sectorFromText(text) {
+  const t = norm(text);
+  const otherNames = { technology: 'Information Technology', healthcare: 'Health Care', financial: 'Financials', 'telecommunication services': 'Communication Services' };
+  return SECTORS.find(s => s.toLowerCase() === t) || otherNames[t] || null;
+}
+
+/** The stock behind a symbol: an option such as "AAPL 01/15/2027 200.00 C" counts as AAPL. */
+function stockSymbol(symbol, positions) {
+  return positions.some(p => assetKind(p.assetType) === 'option') ? symbol.split(/\s+/)[0] : symbol;
+}
+
+/**
+ * Sector of a ticker when none was picked by hand: the file's Sector column first, then
+ * the asset type (funds, bonds and cash have their own groups), then the built-in list.
+ */
+function autoSector(symbol, positions) {
+  const fromFile = positions.map(p => sectorFromText(p.sector)).find(Boolean);
+  if (fromFile) return fromFile;
+  const typed = positions.find(p => p.assetType) || positions[0];
+  const group = { cash: CASH, fund: FUNDS, bond: BONDS }[assetKind(typed.assetType)];
+  if (group) return group;
+  // Schwab writes share classes with a slash ("BRK/B"); the list uses a dot.
+  const t = stockSymbol(symbol, positions).toUpperCase().replace(/[\/\- ]/g, '.');
+  const listed = SECTOR_OF.get(t) || SECTOR_OF.get(t.split('.')[0]);
+  if (listed) return listed;
+  return positions.some(p => /\b(etf|fund)\b/i.test(p.description || '')) ? FUNDS : NOT_SET;
+}
+
+/** Sector used for a ticker: the one picked by hand, otherwise worked out. */
+function sectorOf(symbol, positions) {
+  return db.sectors[symbol] || db.sectors[stockSymbol(symbol, positions)] || autoSector(symbol, positions);
+}
+
+/** An account's total: all positions plus cash. */
+function accountValue(a) { return a.positions.reduce((t, p) => t + (p.mktVal || 0), 0) + (a.cash || 0); }
+
+/**
+ * Everything in the chosen accounts, split by ticker or by sector, largest first.
+ * A share is always of the full total (positions plus cash), so the search box on the
+ * Positions tab is ignored here.
+ * Returns { total, cash, max, missing, groups }. missing = positions with no market value.
+ * Each group is { key, name, note, value, quiet, items }: items are the accounts that hold a
+ * ticker, or the tickers in a sector. quiet = not a stock or sector (cash, funds and so on).
+ */
+function buildMix(mode) {
+  const names = selectedAccountNames();
+  const tickers = {}, cashItems = [];
+  let total = 0, cash = 0, missing = 0;
+  for (const name of names) {
+    const a = db.accounts[name];
+    if (a.cash) { total += a.cash; cash += a.cash; cashItems.push({ name, note: '', value: a.cash }); }
+    for (const p of a.positions) {
+      if (p.mktVal === null) { missing++; continue; }
+      const t = tickers[p.symbol] = tickers[p.symbol] || { key: p.symbol, name: p.symbol, description: p.description, value: 0, quiet: false, positions: [], items: [] };
+      total += p.mktVal;
+      t.value += p.mktVal;
+      t.positions.push(p);
+      t.items.push({ name, note: p.qty === null ? '' : `Qty ${fmtQty(p.qty)}`, value: p.mktVal });
+    }
+  }
+
+  // "2 accounts", or the account's name when only one of several chosen accounts has it.
+  const where = items => items.length > 1 ? plural(items.length, 'account') : (names.length > 1 ? items[0].name : '');
+  const groups = [];
+  if (mode === 'sector') {
+    const bySector = {};
+    const add = (key, item) => {
+      const g = bySector[key] = bySector[key] || { key, name: key, value: 0, quiet: !SECTORS.includes(key), items: [] };
+      g.value += item.value;
+      g.items.push(item);
+    };
+    for (const t of Object.values(tickers)) add(sectorOf(t.key, t.positions), { name: t.name, note: t.description, value: t.value, symbol: t.key, positions: t.positions });
+    for (const c of cashItems) add(CASH, c);
+    groups.push(...Object.values(bySector));
+    for (const g of groups) {
+      const held = g.items.filter(i => i.symbol).length;
+      if (g.key !== CASH) { g.note = plural(held, { [FUNDS]: 'fund', [BONDS]: 'bond' }[g.key] || 'ticker'); continue; }
+      if (held) g.name = 'Cash & money market';
+      g.note = [held ? plural(held, 'fund') : '', cashItems.length ? where(cashItems) : ''].filter(Boolean).join(' · ');
+    }
+  } else {
+    groups.push(...Object.values(tickers));
+    for (const g of groups) g.note = [g.description, where(g.items)].filter(Boolean).join(' · ');
+    if (cashItems.length) groups.push({ key: CASH, name: CASH, note: where(cashItems), value: cash, quiet: true, items: cashItems });
+  }
+
+  const largestFirst = (a, b) => b.value - a.value || a.name.localeCompare(b.name);
+  groups.sort(largestFirst);
+  for (const g of groups) g.items.sort(largestFirst);
+  return { total, cash, missing, groups, max: Math.max(0, ...groups.map(g => g.value)) };
+}
+
+/** Date and time in a title's "as of" text. "11:13 AM ET, 2026/12/20" gives
+ *  { date: "2026-12-20", minutes: 673 }. A part that isn't there is null. */
+function asOfParts(text) {
+  const s = String(text || '');
+  const d = s.match(/\d{4}[-\/.]\d{1,2}[-\/.]\d{1,2}|\d{1,2}[-\/.]\d{1,2}[-\/.]\d{2,4}/);
+  const t = s.match(/(\d{1,2}):(\d{2})(?::\d{2})?\s*([ap])\.?m/i);
+  return {
+    date: d ? parseDate(d[0]) : null,
+    minutes: t ? (+t[1] % 12 + (/p/i.test(t[3]) ? 12 : 0)) * 60 + +t[2] : null,
+  };
+}
+
+/** True when a file is from before the data already loaded for its account. */
+function isOlderFile(fileAsOf, loadedAsOf) {
+  const file = asOfParts(fileAsOf), loaded = asOfParts(loadedAsOf);
+  if (!file.date || !loaded.date) return false;
+  if (file.date !== loaded.date) return file.date < loaded.date;
+  return file.minutes !== null && loaded.minutes !== null && file.minutes < loaded.minutes;
+}
+
+/** Save an account's total under its file date (or the upload date when the file has none).
+ *  One value per account per date: a second file for the same date replaces the first. */
+function recordValue(store, acct) {
+  const date = asOfParts(acct.asOf).date || dateIso(new Date(acct.importedAt || Date.now()));
+  (store.history[acct.name] = store.history[acct.name] || {})[date] = Math.round(accountValue(acct) * 100) / 100;
+}
+
+/**
+ * Total value of the given accounts on every saved date, oldest first. An account with no
+ * file for a date keeps its last known value. Each point is { date, total, known, parts }:
+ * known = how many accounts have a value by that date, parts = [{ name, value, from }].
+ */
+function historyPoints(names) {
+  const dates = [...new Set(names.flatMap(n => Object.keys(db.history[n] || {})))].filter(d => parseDate(d) === d).sort();
+  const last = {};
+  return dates.map(date => {
+    for (const n of names) {
+      const v = (db.history[n] || {})[date];
+      if (v !== undefined) last[n] = { name: n, value: v, from: date };
+    }
+    const parts = names.filter(n => last[n]).map(n => last[n]);
+    return { date, parts, known: parts.length, total: parts.reduce((t, p) => t + p.value, 0) };
+  });
+}
+
+/* ==========================================================================
+   9. Rendering
    --------------------------------------------------------------------------
    Each view has a "skeleton" (built once when the tab opens, holds the input
    boxes) and "regions" (redrawn after every change). Redrawing only regions
@@ -1519,7 +1869,8 @@ function renderView() {
   const hasData = Object.keys(db.accounts).length > 0;
   if (!hasData && db.ui.tab !== 'accounts') view.innerHTML = renderWelcome();
   else if (db.ui.tab === 'sell') view.innerHTML = sellSkeleton();
-  else if (db.ui.tab === 'targets') view.innerHTML = `<div id="targetsRegion"></div>`;
+  else if (db.ui.tab === 'portfolio') view.innerHTML = portfolioSkeleton();
+  else if (db.ui.tab === 'targets') view.innerHTML = targetsSkeleton();
   else if (db.ui.tab === 'accounts') view.innerHTML = `<div id="accountsRegion"></div>`;
   else view.innerHTML = positionsSkeleton();
   refresh();
@@ -1527,9 +1878,11 @@ function renderView() {
 
 /** Redraw everything that depends on data, without rebuilding input boxes. */
 function refresh() {
+  hideTip();
   renderChrome();
   const has = id => document.getElementById(id);
   if (has('posRegion')) { renderChips(); renderKpis(); renderPositionsTable(); }
+  if (has('portRegion')) { renderChips(); renderPortfolio(); }
   if (has('sellRegion')) { renderSellList(); renderSellSummary(); renderToolControls(); renderToolResult(); }
   if (has('targetsRegion')) renderTargets();
   if (has('accountsRegion')) renderAccounts();
@@ -1544,9 +1897,13 @@ function renderChrome() {
   badge.classList.toggle('hidden', !n);
 
   const accts = Object.values(db.accounts);
-  const dates = [...new Set(accts.map(a => a.asOf).filter(Boolean))];
+  // One time: shown as written in the file. Several: the day, or the first and last day.
+  const times = [...new Set(accts.map(a => a.asOf).filter(Boolean))];
+  const days = [...new Set(times.map(t => asOfParts(t).date).filter(Boolean))].sort();
   const asOf = document.getElementById('asOf');
-  asOf.textContent = dates.length === 1 ? `Prices as of ${dates[0]}` : (dates.length > 1 ? `Prices from ${dates.length} files` : '');
+  if (times.length < 2) asOf.textContent = times.length ? `Prices as of ${times[0]}` : '';
+  else if (!days.length) asOf.textContent = 'Prices from several files';
+  else asOf.textContent = days.length === 1 ? `Prices as of ${fmtDate(days[0])}` : `Prices from ${fmtDate(days[0])} to ${fmtDate(days[days.length - 1])}`;
   asOf.title = accts.map(a => `${a.name}: ${a.asOf || 'unknown'}`).join('\n');
 
   document.getElementById('themeBtn').innerHTML = currentTheme() === 'dark' ? ICON.sun : ICON.moon;
@@ -1669,11 +2026,12 @@ function renderChips() {
   document.getElementById('chips').innerHTML =
     `<button class="chip ${sel.size === 0 ? 'on' : ''}" data-action="acct-all">All accounts</button>` +
     names.map(n => `<button class="chip ${sel.has(n) ? 'on' : ''}" data-action="acct-toggle" data-account="${esc(n)}">${esc(n)}</button>`).join('');
-  document.getElementById('symList').innerHTML = heldSymbols().map(s => `<option value="${esc(s)}">`).join('');
+  const list = document.getElementById('symList');   // only on the Positions tab
+  if (list) list.innerHTML = heldSymbols().map(s => `<option value="${esc(s)}">`).join('');
 }
 
 function kpi(label, value, delta, cls) {
-  return `<div class="kpi"><div class="label">${label}</div><div class="value ${cls || ''}">${value}</div>${delta ? `<div class="delta ${cls || ''}">${delta}</div>` : '<div class="delta">&nbsp;</div>'}</div>`;
+  return `<div class="kpi"><div class="label">${label}</div><div class="value ${cls || ''}" style="--n:${value.length}">${value}</div>${delta ? `<div class="delta ${cls || ''}">${delta}</div>` : '<div class="delta">&nbsp;</div>'}</div>`;
 }
 
 function renderKpis() {
@@ -1798,6 +2156,293 @@ function renderLotsPanel(r) {
         ${r.lots.some(x => x.isRest) ? '<span class="small muted">"No lot info" = shares without a purchase date. Type the date, upload a lot file, or add lots.</span>' : ''}
       </div>`;
   return html;
+}
+
+/* ---------- Portfolio ---------- */
+
+/** What the Portfolio tab can show: [saved name, button text]. */
+const PORT_MODES = [['ticker', 'By ticker'], ['sector', 'By sector'], ['history', 'Over time']];
+
+function portfolioSkeleton() {
+  return `<div id="portRegion">
+    <div class="toolbar">
+      <div class="chips" id="chips" role="group" aria-label="Accounts"></div>
+      <div class="seg" role="group" aria-label="What to show">
+        ${PORT_MODES.map(([mode, label]) => `<button data-action="port-mode" data-mode="${mode}">${label}</button>`).join('')}
+      </div>
+    </div>
+    <div class="kpis" id="kpis"></div>
+    <section class="card" id="portCard"></section>
+  </div>`;
+}
+
+function renderPortfolio() {
+  const mode = db.ui.portMode;
+  document.querySelectorAll('[data-action="port-mode"]').forEach(b => {
+    b.classList.toggle('on', b.dataset.mode === mode);
+    b.setAttribute('aria-pressed', b.dataset.mode === mode);
+  });
+  const byTicker = buildMix('ticker'), bySector = buildMix('sector');
+  renderPortfolioKpis(byTicker, bySector);
+  if (mode === 'history') renderHistory();
+  else renderMix(mode === 'sector' ? bySector : byTicker, mode);
+}
+
+/** Share of the total as text. Tiny shares show as "<0.1%" instead of a misleading 0.0%. */
+function fmtShare(value, total) {
+  if (!(total > 0)) return '--';
+  const pct = value / total * 100;
+  if (pct > 0 && pct < 0.1) return '<0.1%';
+  return pct.toFixed(1).replace('-0.0', '0.0') + '%';
+}
+
+function renderPortfolioKpis(byTicker, bySector) {
+  const muted = t => `<span class="muted">${esc(t)}</span>`;
+  const largest = (label, mix, none) => {
+    const g = mix.groups.find(x => !x.quiet && x.value > 0);
+    return g ? kpi(label, esc(fmtShare(g.value, mix.total)), muted(g.name)) : kpi(label, '--', muted(none));
+  };
+  document.getElementById('kpis').innerHTML =
+    kpi('Total value', fmtMoney(byTicker.total), muted(`incl. ${fmtMoney(byTicker.cash)} cash`)) +
+    largest('Largest ticker', byTicker, 'No positions') +
+    largest('Largest sector', bySector, 'No stocks with a sector') +
+    kpi('Cash', esc(fmtShare(byTicker.cash, byTicker.total)), muted(fmtMoney(byTicker.cash)));
+}
+
+/* Share of total: one line per ticker or sector, with a bar scaled to the largest line. */
+
+let mixShown = null;   // the split on screen, for the hover readout
+
+/** Name, bar, percent and value of one line. */
+function mixCells(line, mix, quiet, isItem) {
+  const width = line.value > 0 && mix.max > 0 ? line.value / mix.max * 100 : 0;
+  return `<span class="mix-name"><b>${esc(line.name)}</b>${line.note ? `<span class="sub">${esc(line.note)}</span>` : ''}</span>
+    <span class="mix-bar"${isItem ? '' : ` data-mix="${esc(line.key)}"`}>${width ? `<span class="bar${isItem ? ' item' : ''}${quiet ? ' quiet' : ''}" style="width:${width.toFixed(2)}%"></span>` : ''}</span>
+    <span class="mix-pct">${esc(fmtShare(line.value, mix.total))}</span>
+    <span class="mix-val">${fmtMoney(line.value)}</span>`;
+}
+
+/** Box to pick a ticker's sector by hand. "Auto" goes back to the one worked out from the list or file. */
+function sectorSelect(item) {
+  const picked = db.sectors[item.symbol] || '';
+  const auto = autoSector(item.symbol, item.positions);
+  return `<select data-action="set-sector" data-symbol="${esc(item.symbol)}" aria-label="Sector for ${esc(item.symbol)}">
+    <option value="">${auto === NOT_SET ? 'Pick a sector' : `Auto: ${esc(auto)}`}</option>
+    ${[...SECTORS, FUNDS, BONDS].map(s => `<option ${s === picked ? 'selected' : ''}>${esc(s)}</option>`).join('')}
+  </select>`;
+}
+
+/** Whether a line is opened. "Not set" starts open, because it needs a pick. */
+function mixIsOpen(mode, key) {
+  const saved = db.ui.openMix[mode + '|' + key];
+  return saved === undefined ? mode === 'sector' && key === NOT_SET : saved;
+}
+
+function renderMix(mix, mode) {
+  const card = document.getElementById('portCard');
+  const names = selectedAccountNames();
+  const bySector = mode === 'sector';
+  mixShown = mix;
+  if (!mix.groups.length) { card.innerHTML = '<div class="empty">Nothing in these accounts yet.</div>'; return; }
+
+  const canOpen = g => g.items.length > 1 || g.items.some(i => i.symbol);   // a ticker opens into its accounts, a sector into its tickers
+  const rows = mix.groups.map(g => {
+    const open = canOpen(g) && mixIsOpen(mode, g.key);
+    const cells = `<span class="mix-chev">${canOpen(g) ? ICON.chev.replace('chev', 'chev' + (open ? ' open' : '')) : ''}</span>${mixCells(g, mix, g.quiet, false)}`;
+    const head = canOpen(g)
+      ? `<button class="mix-row" data-action="mix-toggle" data-key="${esc(g.key)}" aria-expanded="${open}">${cells}</button>`
+      : `<div class="mix-row">${cells}</div>`;
+    const items = open ? `<ul>${g.items.map(i => `<li class="mix-row mix-item"><span></span>${mixCells(i, mix, g.quiet, true)}${i.symbol ? `<span class="mix-pick">${sectorSelect(i)}</span>` : ''}</li>`).join('')}</ul>` : '';
+    return `<li>${head}${items}</li>`;
+  }).join('');
+
+  const count = mix.groups.filter(g => !g.quiet).length;
+  const hint = bySector ? 'Funds hold many sectors, so they have their own group. Open a line to change a sector.'
+    : (mix.groups.some(canOpen) ? 'Open a line to see which accounts hold it.' : '');
+  card.innerHTML = `
+    <div class="card-head">
+      <h2>Share of total <span class="sub">${plural(count, bySector ? 'sector' : 'ticker')}</span></h2>
+      <span class="small muted">${hint}</span>
+    </div>
+    <div class="${bySector ? 'mix by-sector' : 'mix'}">
+      <ul>${rows}</ul>
+      <div class="mix-row mix-total"><span></span><span class="mix-name">Total in ${plural(names.length, 'account')}</span><span class="mix-bar"></span><span class="mix-pct">${mix.total > 0 ? '100%' : '--'}</span><span class="mix-val">${fmtMoney(mix.total)}</span></div>
+    </div>
+    ${mix.missing ? `<div class="card-body small muted">Left out: ${plural(mix.missing, 'position')} with no market value in the file.</div>` : ''}`;
+}
+
+/* Value over time: a line through one total per saved date. */
+
+let histPoints = [];         // points on the chart: { date, total, known, parts, x, y }
+let histIndex = -1;          // point under the pointer or picked with the arrow keys
+let histTableOpen = false;   // "Show as a table" stays open after a redraw
+
+/** Redraws the chart when its width changes: window resized, phone turned, scroll bar appeared. */
+const chartSize = new ResizeObserver(() => { hideTip(); drawHistoryChart(); });
+
+function renderHistory() {
+  const card = document.getElementById('portCard');
+  const names = selectedAccountNames();
+  histPoints = historyPoints(names);
+  histIndex = -1;
+  const title = `<h2>Value over time <span class="sub">${plural(histPoints.length, 'date')}</span></h2>`;
+  const older = FILES_ALLOWED ? 'Have older Schwab position files? Upload them too: each one adds its date here and leaves your current positions as they are.' : '';
+
+  if (histPoints.length < 2) {
+    const only = histPoints[0];
+    card.innerHTML = `<div class="card-head">${title}</div>
+      <div class="empty">${only ? `Saved so far: <b>${fmtMoney(only.total)}</b> on ${fmtDate(only.date)}.<br>` : ''}The chart starts once there are values from two different dates.<br><span class="small">${older}</span></div>`;
+    return;
+  }
+
+  // Compare only dates that cover the same accounts as today, so a newly added account doesn't look like a gain.
+  const last = histPoints[histPoints.length - 1];
+  const first = histPoints.find(p => p.known === last.known);
+  const change = last.total - first.total;
+  const added = histPoints[0].known !== last.known;
+  card.innerHTML = `
+    <div class="card-head">${title}
+      ${first !== last ? `<span class="small"><b class="${signClass(change)}">${fmtSignedMoney(change)} (${fmtPct(first.total ? change / Math.abs(first.total) * 100 : null)})</b> <span class="muted">since ${fmtDate(first.date)}</span></span>` : ''}
+    </div>
+    <div class="card-body">
+      <div class="chart" id="histChart" tabindex="0" role="group" aria-label="Value over time, ${plural(histPoints.length, 'date')}: ${fmtMoney(histPoints[0].total)} on ${fmtDate(histPoints[0].date)} to ${fmtMoney(last.total)} on ${fmtDate(last.date)}. Left and right arrow keys read each date."></div>
+      <p class="small muted" style="margin:10px 0 0">One point per file date. Money you add or take out is included, so this is not your investment return.${added ? ' The line breaks where an account was added.' : ''} ${older}</p>
+    </div>
+    <details class="section" id="histTable" ${histTableOpen ? 'open' : ''}>
+      <summary>Show as a table</summary>
+      <div class="table-wrap hist-table">${historyTable(names)}</div>
+    </details>`;
+  drawHistoryChart();
+  chartSize.disconnect();
+  chartSize.observe(document.getElementById('histChart'));
+}
+
+/** The same numbers as the chart, newest first, with a button to remove a wrong date. */
+function historyTable(names) {
+  const several = names.length > 1;
+  const rows = histPoints.map((p, i) => {
+    const prev = histPoints[i - 1];
+    const change = prev && prev.known === p.known ? p.total - prev.total : null;
+    return `<tr>
+      <td data-label="Date">${fmtDate(p.date)}</td>
+      <td class="num" data-label="Total value"><b>${fmtMoney(p.total)}</b></td>
+      <td class="num" data-label="Change">${change === null ? `<span class="muted">${prev ? 'Account added' : '--'}</span>` : `<span class="${signClass(change)}">${fmtSignedMoney(change)}</span>`}</td>
+      ${several ? `<td class="num" data-label="Accounts">${p.known} of ${names.length}</td>` : ''}
+      <td class="ctl"><button class="icon-btn sm" data-action="remove-date" data-date="${p.date}" aria-label="Remove ${fmtDate(p.date)}" title="Remove this date">${ICON.trash}</button></td>
+    </tr>`;
+  });
+  return `<table class="rt"><thead><tr><th class="nosort">Date</th><th class="nosort num">Total value</th><th class="nosort num">Change</th>${several ? '<th class="nosort num">Accounts</th>' : ''}<th class="nosort"></th></tr></thead><tbody>${rows.reverse().join('')}</tbody></table>`;
+}
+
+/** Round axis steps (1, 2, 2.5 or 5 times a power of ten) that cover lo to hi. */
+function niceTicks(lo, hi, count) {
+  const raw = (hi - lo) / count, power = Math.pow(10, Math.floor(Math.log10(raw)));
+  const step = [1, 2, 2.5, 5, 10].map(k => k * power).find(s => s >= raw * (1 - 1e-9));
+  const from = Math.floor(lo / step + 1e-9), to = Math.ceil(hi / step - 1e-9);
+  return Array.from({ length: to - from + 1 }, (_, i) => (from + i) * step);
+}
+
+/** Short axis label ($950, $12.5K, $1.25M) with enough decimals for the step between lines. */
+function fmtAxis(v, step, top) {
+  const [unit, suffix] = top >= 1e6 ? [1e6, 'M'] : (top >= 1e4 ? [1e3, 'K'] : [1, '']);
+  let dec = 0;
+  while (dec < 4 && Math.abs(step / unit * 10 ** dec - Math.round(step / unit * 10 ** dec)) > 1e-6) dec++;
+  return (v < 0 ? '-$' : '$') + Math.abs(v / unit).toLocaleString('en-US', { minimumFractionDigits: dec, maximumFractionDigits: dec }) + suffix;
+}
+
+/**
+ * Draw the line chart at its current size (the height is set in the styles). Dates sit on a true time scale. The
+ * line never joins two dates that cover a different number of accounts, because that jump
+ * is a new account, not a gain. The axis doesn't start at zero (the labels show the range),
+ * but it always spans at least 5% of the value, so a tiny change can't look like a big one.
+ */
+function drawHistoryChart() {
+  const box = document.getElementById('histChart');
+  if (!box) return;
+  const pts = histPoints, n = pts.length;
+  const W = Math.max(260, box.clientWidth), H = box.clientHeight;
+  const m = { top: 28, right: 14, bottom: 28, left: 56 };
+  let lo = Math.min(...pts.map(p => p.total)), hi = Math.max(...pts.map(p => p.total));
+  const span = Math.max(Math.abs(hi), Math.abs(lo)) * 0.05 || 1;
+  if (hi - lo < span) { const mid = (hi + lo) / 2; lo = mid - span / 2; hi = mid + span / 2; }
+  const ticks = niceTicks(lo, hi, 4), bottom = ticks[0], top = ticks[ticks.length - 1];
+  const t0 = utc(pts[0].date), t1 = utc(pts[n - 1].date);
+  const y = v => m.top + (top - v) / (top - bottom) * (H - m.top - m.bottom);
+  for (const p of pts) { p.x = m.left + 6 + (utc(p.date) - t0) / (t1 - t0) * (W - m.left - m.right - 12); p.y = y(p.total); }
+
+  const path = pts.map((p, i) => `${i && pts[i - 1].known === p.known ? 'L' : 'M'}${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join('');
+  const alone = i => (!i || pts[i - 1].known !== pts[i].known) && (i === n - 1 || pts[i + 1].known !== pts[i].known);
+  const dots = pts.map((p, i) => n <= 40 || i === n - 1 || alone(i) ? `<circle class="dot" cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="5"/>` : '').join('');
+
+  // Date labels: always the first and last, then as many in between as fit.
+  const shown = [0, n - 1];
+  for (let i = 1; i < n - 1; i++) if (shown.every(s => Math.abs(pts[s].x - pts[i].x) >= 84)) shown.push(i);
+  const shortDate = iso => fmtDate(iso).replace(/\d\d(\d\d)$/, '$1');
+  const dates = shown.map(i => `<text class="axis" x="${pts[i].x.toFixed(1)}" y="${H - 8}" text-anchor="${i === n - 1 ? 'end' : (i ? 'middle' : 'start')}">${shortDate(pts[i].date)}</text>`).join('');
+
+  // The latest value is written next to its point, on the side the line doesn't come from.
+  const end = pts[n - 1], before = pts[n - 2];
+  const below = before.known === end.known && before.y < end.y - 4 && end.y + 26 < H - m.bottom;
+  box.innerHTML = `<svg width="${W}" height="${H}" aria-hidden="true">
+    ${ticks.map(t => `<line class="grid" x1="${m.left}" x2="${W - m.right}" y1="${y(t).toFixed(1)}" y2="${y(t).toFixed(1)}"/><text class="axis" x="${m.left - 8}" y="${(y(t) + 4).toFixed(1)}" text-anchor="end">${fmtAxis(t, ticks[1] - ticks[0], Math.abs(top))}</text>`).join('')}
+    ${dates}
+    <line class="cross hidden" id="histCross" y1="${m.top}" y2="${H - m.bottom}"/>
+    <path class="line" d="${path}"/>${dots}
+    <circle class="dot big hidden" id="histDot" r="7"/>
+    <text class="end" x="${(end.x + 5).toFixed(1)}" y="${(below ? end.y + 22 : end.y - 13).toFixed(1)}" text-anchor="end">${fmtMoney(end.total)}</text>
+  </svg>`;
+}
+
+/** Mark one point on the chart and show its numbers. */
+function showHistoryPoint(i) {
+  const p = histPoints[i], prev = histPoints[i - 1], box = document.getElementById('histChart');
+  if (!p || !box) return;
+  histIndex = i;
+  const cross = document.getElementById('histCross'), dot = document.getElementById('histDot');
+  cross.setAttribute('x1', p.x); cross.setAttribute('x2', p.x);
+  dot.setAttribute('cx', p.x); dot.setAttribute('cy', p.y);
+  cross.classList.remove('hidden'); dot.classList.remove('hidden');
+  const change = prev && prev.known === p.known ? `${fmtSignedMoney(p.total - prev.total)} since ${fmtDate(prev.date)}` : (prev ? 'An account was added' : '');
+  const r = box.getBoundingClientRect();
+  showTip(r.left + p.x, r.top + p.y, {
+    title: fmtDate(p.date), value: fmtMoney(p.total), note: change,
+    rows: selectedAccountNames().length > 1 ? p.parts.map(a => [a.from === p.date ? a.name : `${a.name} (from ${fmtDate(a.from)})`, fmtMoney(a.value)]) : [],
+  });
+}
+
+/** Index of the point closest to a horizontal position on the page. */
+function nearestHistoryPoint(clientX) {
+  const x = clientX - document.getElementById('histChart').getBoundingClientRect().left;
+  let best = 0;
+  histPoints.forEach((p, i) => { if (Math.abs(p.x - x) < Math.abs(histPoints[best].x - x)) best = i; });
+  return best;
+}
+
+/* Readout next to the pointer, shared by the bars and the line chart. It only repeats
+   numbers that are also on the page (open a line, or show the table). */
+
+/** tip = { title, value, note, rows: [[label, value], ...] }. Text goes in with textContent,
+ *  because account and ticker names come from files. */
+function showTip(x, y, tip) {
+  const el = document.getElementById('tip');
+  const add = (parent, cls, text) => { const d = document.createElement('div'); d.className = cls; d.textContent = text; parent.appendChild(d); return d; };
+  el.textContent = '';
+  add(el, 'tip-title', tip.title);
+  add(el, 'tip-value', tip.value);
+  if (tip.note) add(el, 'tip-title', tip.note);
+  const rows = tip.rows.length > 7 ? [...tip.rows.slice(0, 6), [`and ${tip.rows.length - 6} more`, '']] : tip.rows;
+  for (const [label, value] of rows) { const row = add(el, 'tip-row', ''); add(row, 'tip-label', label); add(row, 'tip-num', value); }
+  el.classList.remove('hidden');
+  const w = el.offsetWidth, h = el.offsetHeight;
+  el.style.left = Math.max(8, x + 16 + w > window.innerWidth - 8 ? x - 16 - w : x + 16) + 'px';
+  el.style.top = Math.max(8, Math.min(y + 14, window.innerHeight - h - 8)) + 'px';
+}
+
+/** Hide the readout and the marks on the line chart. */
+function hideTip() {
+  document.getElementById('tip').classList.add('hidden');
+  histIndex = -1;
+  for (const id of ['histCross', 'histDot']) { const el = document.getElementById(id); if (el) el.classList.add('hidden'); }
 }
 
 /* ---------- Sell plan ---------- */
@@ -1955,47 +2600,116 @@ function renderToolResult() {
 
 /* ---------- Targets ---------- */
 
-function renderTargets() {
-  const items = filteredPositions();
-  const el = document.getElementById('targetsRegion');
+function targetsSkeleton() {
+  return `<div id="targetsRegion">
+    <div id="filterNote"></div>
+    <section class="card">
+      <div class="card-head">
+        <h2>Near target <span class="sub" id="nearCount"></span></h2>
+        <label class="inline-field">Within <input type="number" step="any" min="0" data-setting="nearPct" value="${esc(db.settings.nearPct)}" placeholder="0" aria-label="How close counts as near, in percent"> % of the target</label>
+      </div>
+      <div id="nearList"></div>
+    </section>
+    <div class="kpis" id="targetKpis"></div>
+    <section class="card" id="targetsCard"></section>
+  </div>`;
+}
+
+/**
+ * One row per ticker in the chosen accounts that matches the search box.
+ * toGo = how far the price has to rise to reach the target, in percent (0 or less = reached).
+ */
+function targetRows() {
   const bySym = {};
-  for (const { account, pos } of items) {
+  for (const { account, pos } of filteredPositions()) {
     const r = bySym[pos.symbol] = bySym[pos.symbol] || { symbol: pos.symbol, description: pos.description, price: pos.price, qty: 0, mktVal: 0, costBasis: 0, mult: multiplier(pos), accounts: new Set() };
     r.qty += pos.qty || 0; r.mktVal += pos.mktVal || 0; r.costBasis += pos.costBasis || 0; r.accounts.add(account);
   }
   const rows = Object.values(bySym).sort((a, b) => a.symbol.localeCompare(b.symbol));
+  for (const r of rows) {
+    r.target = num(db.targets[r.symbol]) || null;
+    r.valueAt = r.target === null ? null : r.qty * r.target * r.mult;
+    r.toGo = (r.target !== null && r.price) ? (r.target / r.price - 1) * 100 : null;
+  }
+  return rows;
+}
+
+/** Tickers at or past their target first, then those within `within` percent of it, closest first.
+ *  next = the closest ticker that is not in the list. */
+function nearTargets(rows, within) {
+  const isNear = r => r.toGo <= within + 1e-9;   // so that exactly 5% counts as within 5%
+  const byDistance = rows.filter(r => r.toGo !== null).sort((a, b) => a.toGo - b.toGo || a.symbol.localeCompare(b.symbol));
+  return { list: byDistance.filter(isNear), next: byDistance.find(r => !isNear(r)) || null, total: byDistance.length };
+}
+
+/** "2.8% to go", "At target" or "Passed by 1.4%" (measured from the target). */
+function targetBadge(r) {
+  if (r.toGo > 0) return `<span class="badge near">${r.toGo < 0.1 ? '&lt;0.1' : r.toGo.toFixed(1)}% to go</span>`;
+  const past = (r.price / r.target - 1) * 100;
+  return `<span class="badge hit">${past < 0.05 ? 'At target' : `Passed by ${past.toFixed(1)}%`}</span>`;
+}
+
+/** Says so when the account chips or the search box hide something here. */
+function filterNote() {
+  const picked = db.ui.accounts.filter(n => db.accounts[n]);
+  const parts = [];
+  if (picked.length && picked.length < Object.keys(db.accounts).length) parts.push(picked.join(', '));
+  if (norm(db.ui.query)) parts.push(`"${db.ui.query.trim()}"`);
+  return parts.length ? `<div class="alert info row filter-note"><span>Showing only ${esc(parts.join(' and '))}.</span><button class="btn sm" data-action="clear-filters">Show all</button></div>` : '';
+}
+
+function renderTargets() {
+  const rows = targetRows();
+  document.getElementById('filterNote').innerHTML = filterNote();
+  renderNearTargets(rows);
+
   let tNow = 0, tTarget = 0, tCost = 0, nTargets = 0;
   const body = rows.map(r => {
-    const t = num(db.targets[r.symbol]);
-    const tv = t === null ? null : r.qty * t * r.mult;
-    const change = tv === null ? null : tv - r.mktVal;
-    const vsCost = tv === null ? null : tv - r.costBasis;
-    if (tv !== null) { tNow += r.mktVal; tTarget += tv; tCost += r.costBasis; nTargets++; }
-    const upside = (t !== null && r.price) ? (t / r.price - 1) * 100 : null;
+    const change = r.valueAt === null ? null : r.valueAt - r.mktVal;
+    const vsCost = r.valueAt === null ? null : r.valueAt - r.costBasis;
+    if (r.valueAt !== null) { tNow += r.mktVal; tTarget += r.valueAt; tCost += r.costBasis; nTargets++; }
     return `<tr>
       <td class="c-head"><div class="sym">${esc(r.symbol)}</div><div class="sub">${esc(r.description)} · ${esc([...r.accounts].join(', '))}</div></td>
       <td class="num" data-label="Shares">${fmtQty(r.qty)}</td>
       <td class="num" data-label="Price now">${fmtPrice(r.price)}</td>
       <td class="num" data-label="Value now">${fmtMoney(r.mktVal)}</td>
-      <td class="num" data-label="Target price"><input type="number" class="qty-in" step="any" min="0" value="${t === null ? '' : t}" data-action="target" data-symbol="${esc(r.symbol)}" placeholder="$" aria-label="Target price for ${esc(r.symbol)}">${upside !== null ? `<div class="small ${signClass(upside)}">${fmtPct(upside)}</div>` : ''}</td>
-      <td class="num" data-label="Value at target">${tv === null ? '<span class="muted">--</span>' : `<b>${fmtMoney(tv)}</b>`}</td>
+      <td class="num" data-label="Target price"><input type="number" class="qty-in" step="any" min="0" value="${r.target === null ? '' : r.target}" data-action="target" data-symbol="${esc(r.symbol)}" placeholder="$" aria-label="Target price for ${esc(r.symbol)}">${r.toGo !== null ? `<div class="small ${signClass(r.toGo)}">${fmtPct(r.toGo)}</div>` : ''}</td>
+      <td class="num" data-label="Value at target">${r.valueAt === null ? '<span class="muted">--</span>' : `<b>${fmtMoney(r.valueAt)}</b>`}</td>
       <td class="num" data-label="Change from now">${change === null ? '<span class="muted">--</span>' : `<span class="${signClass(change)}">${fmtSignedMoney(change)}</span>`}</td>
       <td class="num" data-label="Gain over cost">${vsCost === null ? '<span class="muted">--</span>' : `<div class="two"><span class="${signClass(vsCost)}">${fmtSignedMoney(vsCost)}</span><span class="sub">${fmtPct(r.costBasis ? vsCost / Math.abs(r.costBasis) * 100 : null)}</span></div>`}</td>
     </tr>`;
   }).join('');
-  el.innerHTML = `
-    <div class="kpis">
-      ${kpi('Value now', fmtMoney(tNow), `<span class="muted">${plural(nTargets, 'ticker')} with a target</span>`)}
-      ${kpi('Value at targets', fmtMoney(tTarget))}
-      ${kpi('Change from now', fmtSignedMoney(tTarget - tNow), fmtPct(tNow ? (tTarget - tNow) / tNow * 100 : null), signClass(tTarget - tNow))}
-      ${kpi('Gain over cost at targets', fmtSignedMoney(tTarget - tCost), fmtPct(tCost ? (tTarget - tCost) / Math.abs(tCost) * 100 : null), signClass(tTarget - tCost))}
-    </div>
-    <section class="card">
-      <div class="card-head"><h2>Target prices <span class="sub">${rows.length}</span></h2><span class="small muted">Uses shares in the accounts picked on the Positions tab. Targets are saved per ticker.</span></div>
-      ${rows.length ? `<div class="table-wrap"><table class="rt">
-        <thead><tr><th class="nosort">Symbol</th><th class="nosort num">Shares</th><th class="nosort num">Price now</th><th class="nosort num">Value now</th><th class="nosort num">Target price</th><th class="nosort num">Value at target</th><th class="nosort num">Change from now</th><th class="nosort num">Gain over cost</th></tr></thead>
-        <tbody>${body}</tbody></table></div>` : '<div class="empty">No positions match the filters on the Positions tab.</div>'}
-    </section>`;
+  document.getElementById('targetKpis').innerHTML =
+    kpi('Value now', fmtMoney(tNow), `<span class="muted">${plural(nTargets, 'ticker')} with a target</span>`) +
+    kpi('Value at targets', fmtMoney(tTarget)) +
+    kpi('Change from now', fmtSignedMoney(tTarget - tNow), fmtPct(tNow ? (tTarget - tNow) / tNow * 100 : null), signClass(tTarget - tNow)) +
+    kpi('Gain over cost at targets', fmtSignedMoney(tTarget - tCost), fmtPct(tCost ? (tTarget - tCost) / Math.abs(tCost) * 100 : null), signClass(tTarget - tCost));
+  document.getElementById('targetsCard').innerHTML = `
+    <div class="card-head"><h2>Target prices <span class="sub">${rows.length}</span></h2><span class="small muted">Targets are saved per ticker and used for every account.</span></div>
+    ${rows.length ? `<div class="table-wrap"><table class="rt">
+      <thead><tr><th class="nosort">Symbol</th><th class="nosort num">Shares</th><th class="nosort num">Price now</th><th class="nosort num">Value now</th><th class="nosort num">Target price</th><th class="nosort num">Value at target</th><th class="nosort num">Change from now</th><th class="nosort num">Gain over cost</th></tr></thead>
+      <tbody>${body}</tbody></table></div>` : '<div class="empty">No positions match.</div>'}`;
+}
+
+/** The short list on top: tickers near their target or past it. */
+function renderNearTargets(rows) {
+  const within = Math.abs(settingNum(db.settings.nearPct, 0));
+  const { list, next, total } = nearTargets(rows, within);
+  document.getElementById('nearCount').textContent = list.length || '';
+  let html;
+  if (!total) html = '<div class="empty compact">No targets yet. Type a target price in the table below.</div>';
+  else if (!list.length) html = `<div class="empty compact">Nothing within ${esc(within)}% of its target. Closest: ${esc(next.symbol)}, ${next.toGo.toFixed(1)}% to go.</div>`;
+  else html = `<div class="table-wrap"><table class="rt">
+      <thead><tr><th class="nosort">Symbol</th><th class="nosort">Distance</th><th class="nosort num">Price now</th><th class="nosort num">Target price</th><th class="nosort num">Value now</th><th class="nosort num">Value at target</th></tr></thead>
+      <tbody>${list.map(r => `<tr>
+        <td class="c-head"><div class="sym">${esc(r.symbol)}</div><div class="sub">${esc(r.description)}</div></td>
+        <td data-label="Distance">${targetBadge(r)}</td>
+        <td class="num" data-label="Price now">${fmtPrice(r.price)}</td>
+        <td class="num" data-label="Target price">${fmtPrice(r.target)}</td>
+        <td class="num" data-label="Value now">${fmtMoney(r.mktVal)}</td>
+        <td class="num" data-label="Value at target"><b>${fmtMoney(r.valueAt)}</b></td>
+      </tr>`).join('')}</tbody></table></div>`;
+  document.getElementById('nearList').innerHTML = html;
 }
 
 /* ---------- Accounts ---------- */
@@ -2017,7 +2731,7 @@ function renderAccounts() {
             <button class="icon-btn" data-action="remove-account" data-account="${esc(a.name)}" aria-label="Remove ${esc(a.name)}" title="Remove account">${ICON.trash}</button>
           </div>`;
         }).join('')}</div>` : '<div class="empty">No accounts yet. Add your Schwab CSV files.</div>'}
-        ${accts.length ? `<div class="card-body small muted" style="border-top:1px solid var(--border)">Accounts with PCRA, IRA, 401k and similar in the name start as retirement accounts. Uploading a newer file for the same account replaces its positions.</div>` : ''}
+        ${accts.length ? `<div class="card-body small muted" style="border-top:1px solid var(--border)">Accounts with PCRA, IRA, 401k and similar in the name start as retirement accounts. Uploading a newer file for the same account replaces its positions. An older file only adds its total to value over time.</div>` : ''}
       </section>
       <aside class="stack">
         ${!FILES_ALLOWED ? `<section class="card">
@@ -2057,12 +2771,15 @@ function showHelp() {
         <li><b>Optional: export lots.</b> The Unrealized Gain/Loss page lists each purchase (lot) with its open date. Export it for short/long term tax estimates.</li>
         <li><b>Upload.</b> Click Upload or drop files anywhere on the page. Newer files replace older ones for the same account.</li>
         <li><b>Positions:</b> pick accounts with the chips, type a ticker to see it everywhere, turn on Combine for one row per ticker. Display sets highlight levels and columns.</li>
+        <li><b>Portfolio:</b> each ticker's or sector's share of your total. Click a line to open it. "Over time" charts your total value, one point per file date.</li>
         <li><b>Sell plan:</b> tick positions or lots, then see proceeds, short/long term gains and estimated tax. "Get to zero net gain" suggests lots to sell.</li>
-        <li><b>Targets:</b> type a price per ticker to see what your shares would be worth.</li>
+        <li><b>Targets:</b> type a price per ticker to see what your shares would be worth. "Near target" lists tickers close to their target or past it.</li>
       </ol>
       <h3>Good to know</h3>
       <ul>
         <li>Prices are the ones in your files, not live prices. Upload new files to update.</li>
+        <li>Sectors come from a built-in list of about 1,100 US companies, made in 2026. Missing or wrong? Open the line on Portfolio, By sector, and pick one. It's remembered.</li>
+        <li>Uploading an older file never replaces newer positions. It only adds its total to value over time.</li>
         <li>A lot is long term when the sale date is more than one year after the open date.</li>
         <li>Retirement accounts (PCRA, IRA, 401k) are left out of the tax math. Change it per account on the Accounts tab.</li>
         <li>Tax figures are estimates using your rates. Not tax advice.</li>
@@ -2074,10 +2791,55 @@ function showHelp() {
 }
 
 /* ==========================================================================
-   9. Events
+   10. Events
    ========================================================================== */
 
 function rowByKey(rowKey) { return buildRows().find(r => r.rowKey === rowKey); }
+
+/* Redrawing the moment a box changes would replace the box or button the user is moving to, and the
+   cursor or the click would be lost. So wait until the Tab or click is finished, redraw, then put the
+   cursor back in the same box. */
+let editTimer = 0, editedBox = null, pointerIsDown = false;
+
+/** Redraw after `box` was changed, once the current Tab or click is finished. */
+function refreshAfterEdit(box) {
+  editedBox = box;
+  clearTimeout(editTimer);
+  editTimer = setTimeout(refreshKeepingFocus, pointerIsDown ? 400 : 0);   // 400 ms: in case the end of the click is never reported
+}
+
+/** Redraw, then put the cursor back and scroll so that box stays at the same height on the screen
+ *  (lists above it may have grown). With no cursor in a box, the one just changed stays in place. */
+function refreshKeepingFocus() {
+  const active = document.activeElement, hadFocus = active && active !== document.body;
+  const from = hadFocus ? active : editedBox;
+  const selector = focusSelector(from), top = from ? from.getBoundingClientRect().top : 0;
+  editTimer = 0; editedBox = null;
+  refresh();
+  const el = selector && document.querySelector(selector);
+  if (!el) return;
+  if (hadFocus && el !== document.activeElement) {
+    el.focus({ preventScroll: true });
+    if (el.tagName === 'INPUT') el.select();
+  }
+  window.scrollBy(0, el.getBoundingClientRect().top - top);
+}
+
+/** A selector that finds the same control again after a redraw, from its id or data attributes. */
+function focusSelector(el) {
+  if (!el || el === document.body) return '';
+  if (el.id) return '#' + CSS.escape(el.id);
+  return Object.entries(el.dataset).map(([k, v]) => `[data-${k}="${CSS.escape(v)}"]`).join('');
+}
+
+document.addEventListener('pointerdown', () => { pointerIsDown = true; }, true);
+for (const type of ['pointerup', 'pointercancel']) {
+  document.addEventListener(type, () => {
+    pointerIsDown = false;
+    if (editTimer) { clearTimeout(editTimer); editTimer = setTimeout(refreshKeepingFocus, 0); }
+  }, true);
+}
+
 function closeMenus(except) { document.querySelectorAll('details.menu[open]').forEach(d => { if (d !== except) d.removeAttribute('open'); }); }
 
 document.addEventListener('click', e => {
@@ -2102,14 +2864,15 @@ document.addEventListener('click', e => {
     case 'reset-demo': db = buildDemoDb(); toolResult = null; renderView(); toast('Demo reset.'); break;
     case 'exit-demo': location.href = location.pathname; break;
     case 'clear-all':
-      if (confirm('Remove all accounts, lots, targets and the sell plan from this browser? Save a backup first if you want to keep them.')) {
+      if (confirm('Remove all accounts, lots, targets, sector picks, value over time and the sell plan from this browser? Save a backup first if you want to keep them.')) {
         db = defaultDb(); toolResult = null; saveDb(); renderView(); toast('All data cleared.');
       }
       break;
     case 'remove-account': {
       const n = el.dataset.account;
-      if (!confirm(`Remove "${n}" from the dashboard? Its lots and dates are removed too.`)) break;
+      if (!confirm(`Remove "${n}" from the dashboard? Its lots, dates and value over time are removed too.`)) break;
       delete db.accounts[n];
+      delete db.history[n];
       for (const k of Object.keys(db.lots)) if (k.startsWith(n + '||')) delete db.lots[k];
       for (const k of Object.keys(db.restDates)) if (k.startsWith(n + '||')) delete db.restDates[k];
       db.ui.accounts = db.ui.accounts.filter(x => x !== n);
@@ -2127,6 +2890,21 @@ document.addEventListener('click', e => {
     case 'clear-filters': {
       db.ui.accounts = []; db.ui.query = '';
       const q = document.getElementById('query'); if (q) q.value = '';
+      saveDb(); refresh();
+      break;
+    }
+    case 'port-mode': db.ui.portMode = el.dataset.mode; saveDb(); refresh(); break;
+    case 'mix-toggle': {
+      const mode = db.ui.portMode, k = el.dataset.key;
+      db.ui.openMix[mode + '|' + k] = !mixIsOpen(mode, k);
+      saveDb(); refreshKeepingFocus();
+      break;
+    }
+    case 'remove-date': {
+      const names = selectedAccountNames(), date = el.dataset.date;
+      const which = names.length === Object.keys(db.accounts).length ? '' : ` for ${names.join(', ')}`;
+      if (!confirm(`Remove ${fmtDate(date)} from value over time${which}? Your positions stay as they are.`)) break;
+      for (const n of names) if (db.history[n]) delete db.history[n][date];
       saveDb(); refresh();
       break;
     }
@@ -2230,23 +3008,33 @@ document.addEventListener('change', e => {
   if (a === 'sell-qty') {
     const q = num(el.value);
     if (q === null || q <= 0) delete db.sells[el.dataset.lot]; else db.sells[el.dataset.lot] = q;
-    saveDb(); refresh(); return;
+    saveDb(); refreshAfterEdit(el); return;
   }
+  // While a date is being typed the browser reports half-typed years (0002, 0020). Those are ignored.
   if (a === 'rest-date') {
     const d = parseDate(el.value);
+    if (el.value && !d) return;
     if (d) db.restDates[el.dataset.key] = d; else delete db.restDates[el.dataset.key];
-    saveDb(); refresh(); return;
+    saveDb(); refreshAfterEdit(el); return;
   }
   if (a === 'manual-date') {
     const d = parseDate(el.value);
+    if (el.value && !d) return;
     const lot = (db.lots[el.dataset.key] || []).find(l => l.id === el.dataset.lot);
     if (lot && d) lot.openDate = d;
-    saveDb(); refresh(); return;
+    saveDb(); refreshAfterEdit(el); return;
   }
   if (a === 'target') {
     const t = num(el.value);
-    if (t === null) delete db.targets[el.dataset.symbol]; else db.targets[el.dataset.symbol] = t;
-    saveDb(); refresh(); return;
+    if (t > 0) db.targets[el.dataset.symbol] = t; else delete db.targets[el.dataset.symbol];   // empty or 0 = no target
+    saveDb(); refreshAfterEdit(el); return;
+  }
+  if (a === 'set-sector') {
+    const sym = el.dataset.symbol;
+    if (el.value) db.sectors[sym] = el.value; else delete db.sectors[sym];
+    saveDb(); refreshKeepingFocus();
+    toast(el.value ? `${sym} now counts as ${el.value}.` : `${sym} is back to automatic.`);
+    return;
   }
   if (el.id === 'fileInput') { importFiles(el.files).finally(() => { el.value = ''; }); return; }
   if (el.id === 'backupInput') { loadBackup(el.files[0]).finally(() => { el.value = ''; }); return; }
@@ -2259,8 +3047,33 @@ document.addEventListener('input', e => {
   if (el.dataset.ui === 'query') { db.ui.query = el.value; saveDb(); refresh(); }
 });
 
+/* Charts: the readout follows the mouse, a finger, or the arrow keys. */
+const viewArea = document.getElementById('view');
+
+function chartPointer(e) {
+  if (e.target.closest('#histChart')) { showHistoryPoint(nearestHistoryPoint(e.clientX)); return; }
+  const bar = e.pointerType === 'mouse' && e.target.closest('[data-mix]');   // on a phone, tap the line to open it instead
+  const g = bar && mixShown.groups.find(x => x.key === bar.dataset.mix);
+  if (!g) { hideTip(); return; }
+  const total = mixShown.total;
+  showTip(e.clientX, e.clientY, { title: g.name, value: fmtShare(g.value, total), note: fmtMoney(g.value), rows: g.items.map(i => [i.name, `${fmtShare(i.value, total)} · ${fmtMoney(i.value)}`]) });
+}
+viewArea.addEventListener('pointermove', chartPointer);
+viewArea.addEventListener('pointerdown', chartPointer);
+viewArea.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') hideTip(); });
+viewArea.addEventListener('focusin', e => { if (e.target.id === 'histChart' && e.target.matches(':focus-visible')) showHistoryPoint(histPoints.length - 1); });
+viewArea.addEventListener('focusout', e => { if (e.target.id === 'histChart') hideTip(); });
+viewArea.addEventListener('keydown', e => {
+  if (e.target.id !== 'histChart' || !['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+  e.preventDefault();
+  const from = histIndex < 0 ? histPoints.length - 1 : histIndex + (e.key === 'ArrowLeft' ? -1 : 1);
+  showHistoryPoint(Math.max(0, Math.min(histPoints.length - 1, from)));
+});
+document.addEventListener('toggle', e => { if (e.target.id === 'histTable') histTableOpen = e.target.open; }, true);
+window.addEventListener('scroll', hideTip, { passive: true });
+
 document.addEventListener('keydown', e => {
-  if (e.key === 'Escape') { closeMenus(); const m = document.querySelector('#modalRoot [data-action="close-modal"]'); if (m) document.getElementById('modalRoot').innerHTML = ''; }
+  if (e.key === 'Escape') { closeMenus(); hideTip(); const m = document.querySelector('#modalRoot [data-action="close-modal"]'); if (m) document.getElementById('modalRoot').innerHTML = ''; }
 });
 
 // Drop files anywhere on the page.
@@ -2276,7 +3089,7 @@ window.addEventListener('drop', e => {
 if (!FILES_ALLOWED) ['fileInput', 'backupInput'].forEach(id => { document.getElementById(id).disabled = true; });
 
 /* ==========================================================================
-   10. Backups, theme, demo data, start
+   11. Backups, theme, demo data, start
    ========================================================================== */
 
 function saveBackup() {
@@ -2385,6 +3198,10 @@ const DEMO_ACCOUNTS = [
   ]],
 ];
 
+/** Made-up past values for the demo's "Over time" chart: share of today's value, about every
+ *  30 days, oldest first. Each account moves a little more or less than this. */
+const DEMO_HISTORY = [0.78, 0.81, 0.79, 0.84, 0.87, 0.85, 0.90, 0.93, 0.91, 0.95, 0.98, 0.97];
+
 const csvQuote = v => '"' + String(v).replace(/"/g, '""') + '"';
 const money = n => (n < 0 ? '-$' : '$') + Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const pctText = n => n.toFixed(2) + '%';
@@ -2431,9 +3248,16 @@ function buildDemoDb() {
     }
     if (lots.length) storeImportedLots(name, lots);
   }
-  // A few things filled in so every feature has something to show.
+  // A few things filled in so every feature has something to show. MSFT and JPM are close to
+  // their target and GOOGL is just past it, for the "Near target" list.
   Object.assign(db.settings, { stRate: '24', ltRate: '15', gainPct: 20, lossPct: 10 });
-  Object.assign(db.targets, { AAPL: 250, NVDA: 160, MRNA: 55, VOO: 550 });
+  Object.assign(db.targets, { AAPL: 250, NVDA: 160, MRNA: 55, VOO: 550, MSFT: 440, JPM: 205, GOOGL: 165 });
+  Object.values(db.accounts).forEach((a, i) => {
+    DEMO_HISTORY.forEach((share, k) => {
+      const past = 1 - (1 - share) * [1, 0.8, 1.2, 0.9][i % 4];
+      db.history[a.name][addDays(todayIso(), -30 * (DEMO_HISTORY.length - k))] = Math.round(accountValue(a) * past * 100) / 100;
+    });
+  });
   const idx = allLotsIndex();
   const nvdaOld = Object.values(idx).find(l => l.account === 'Individual Brokerage ...101' && l.symbol === 'NVDA' && l.qty === 100);
   if (nvdaOld) db.sells[nvdaOld.id] = 60;
